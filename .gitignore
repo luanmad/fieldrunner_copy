@@ -1,0 +1,15 @@
+# 系统与编辑器
+.DS_Store
+Thumbs.db
+*.swp
+.vscode/
+.idea/
+
+# 中间产物
+assets/gen/
+*.bak.html
+__pycache__/
+*.pyc
+
+# 打包产物
+*.zip
