@@ -51,7 +51,7 @@ python3 -m http.server 8000   # 然后访问 http://localhost:8000
 ## 技术要点
 
 - **纯 Canvas 2D 渲染**，DPR 自适应（2×–4×），单帧绘制全部单位、特效与 UI 层。
-- **贴图图集**：`assets/sprite-atlas.png`（1180×4484，93 个切片，CELL 236×5 列），`index.html` 内 `SPR_META` 保存每张图的矩形与尺寸；塔与全部兵种均为帧动画贴图。
+- **贴图图集**：`assets/sprite-atlas.png`（1180×4720，97 个切片，CELL 236×5 列），`index.html` 内 `SPR_META` 保存每张图的矩形与尺寸；塔与全部兵种均为帧动画贴图。
 - **寻路**：格点 A\*，每次建/拆塔重算路径；敌人沿折线行进，支持"被堵时侧向避让 + 减速穿过"。
 - **音频**：全部由 WebAudio **实时合成**，仓库里没有任何音频文件。`tone()/noiseHit()` 两个原语 + 一个 `sfx(kind)` 分发器（20 余种音色）、程序化 BGM、随空中单位数量变化的螺旋桨噪底。
 - **存档**：`localStorage`（设置 `fr.cfg.v1`、成就、进行中的对局）。

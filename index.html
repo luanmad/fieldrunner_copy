@@ -583,13 +583,29 @@ const PREP_TIME = 14;
 const DPR = Math.min(2, window.devicePixelRatio || 1);
 
 /* ---------- 贴图：仅士兵 / 骑手 / 轰炸机（按基本图切图，2 倍图） ---------- */
-const SPR_META = {"rider":{"x":60,"y":75,"w":116,"h":86},"bomber":{"x":306,"y":84,"w":96,"h":67},"runsoldier1":{"x":550,"y":68,"w":79,"h":100},"runsoldier2":{"x":790,"y":68,"w":72,"h":100},"runsoldier3":{"x":1024,"y":68,"w":76,"h":100},"runsoldier4":{"x":82,"y":304,"w":72,"h":100},"runbrute1":{"x":306,"y":295,"w":95,"h":118},"runbrute2":{"x":543,"y":295,"w":93,"h":118},"runbrute3":{"x":778,"y":295,"w":96,"h":118},"runbrute4":{"x":1015,"y":295,"w":94,"h":118},"mech1":{"x":62,"y":526,"w":111,"h":128},"mech2":{"x":300,"y":526,"w":108,"h":128},"mech3":{"x":534,"y":526,"w":111,"h":128},"mech4":{"x":771,"y":526,"w":109,"h":128},"soldierUp1":{"x":1033,"y":540,"w":58,"h":100},"soldierUp2":{"x":89,"y":776,"w":58,"h":100},"soldierDown1":{"x":320,"y":776,"w":68,"h":100},"soldierDown2":{"x":556,"y":776,"w":68,"h":100},"bruteUp1":{"x":782,"y":767,"w":88,"h":118},"bruteUp2":{"x":1018,"y":767,"w":87,"h":118},"bruteDown1":{"x":73,"y":1003,"w":90,"h":118},"bruteDown2":{"x":309,"y":1003,"w":90,"h":118},"mechUp1":{"x":541,"y":998,"w":97,"h":128},"mechUp2":{"x":777,"y":998,"w":98,"h":128},"mechDown1":{"x":1005,"y":998,"w":114,"h":128},"mechDown2":{"x":60,"y":1234,"w":115,"h":128},"motoUp":{"x":321,"y":1252,"w":66,"h":92},"motoDown":{"x":562,"y":1252,"w":55,"h":92},"jeep":{"x":751,"y":1258,"w":150,"h":80},"jeepUp":{"x":1021,"y":1259,"w":81,"h":78},"jeepDown":{"x":79,"y":1495,"w":77,"h":78},"blimp":{"x":240,"y":1475,"w":227,"h":118},"gatlingTop":{"x":534,"y":1482,"w":111,"h":104},"boss":{"x":721,"y":1461,"w":210,"h":146},"frostTop":{"x":1010,"y":1482,"w":104,"h":104},"laserTop":{"x":68,"y":1722,"w":100,"h":96},"gatling":{"x":294,"y":1715,"w":119,"h":110},"goo":{"x":534,"y":1715,"w":112,"h":110},"missile":{"x":762,"y":1715,"w":128,"h":110},"flame":{"x":1024,"y":1715,"w":76,"h":110},"tesla":{"x":59,"y":1951,"w":117,"h":110},"frost":{"x":298,"y":1951,"w":112,"h":110},"mortar":{"x":531,"y":1951,"w":117,"h":110},"laser":{"x":762,"y":1951,"w":127,"h":110},"gooTop":{"x":1010,"y":1954,"w":103,"h":104},"missileTop":{"x":66,"y":2190,"w":104,"h":104},"flameTop":{"x":301,"y":2190,"w":106,"h":104},"teslaTop":{"x":538,"y":2190,"w":104,"h":104},"mortarTop":{"x":774,"y":2190,"w":104,"h":104},"buggy":{"x":995,"y":2200,"w":134,"h":84},"shieldman1":{"x":69,"y":2424,"w":97,"h":108},"shieldman2":{"x":302,"y":2424,"w":104,"h":108},"shieldman3":{"x":537,"y":2424,"w":106,"h":108},"shieldman4":{"x":774,"y":2424,"w":103,"h":108},"shieldmanUp1":{"x":1007,"y":2426,"w":110,"h":104},"shieldmanUp2":{"x":64,"y":2662,"w":108,"h":104},"shieldmanDown1":{"x":295,"y":2662,"w":117,"h":104},"shieldmanDown2":{"x":532,"y":2662,"w":115,"h":104},"medic1":{"x":777,"y":2662,"w":97,"h":104},"medic2":{"x":1013,"y":2662,"w":97,"h":104},"medic3":{"x":68,"y":2898,"w":99,"h":104},"medic4":{"x":305,"y":2898,"w":97,"h":104},"medicUp1":{"x":544,"y":2900,"w":92,"h":100},"medicUp2":{"x":780,"y":2900,"w":91,"h":100},"medicDown1":{"x":1020,"y":2900,"w":84,"h":100},"medicDown2":{"x":76,"y":3136,"w":84,"h":100},"moto1":{"x":302,"y":3148,"w":104,"h":76},"moto2":{"x":538,"y":3148,"w":103,"h":76},"moto3":{"x":774,"y":3148,"w":103,"h":76},"moto4":{"x":1010,"y":3148,"w":104,"h":76},"jeep1":{"x":54,"y":3385,"w":127,"h":74},"jeep2":{"x":291,"y":3385,"w":126,"h":74},"jeep3":{"x":527,"y":3385,"w":126,"h":74},"jeep4":{"x":762,"y":3385,"w":127,"h":74},"buggy1":{"x":1011,"y":3381,"w":102,"h":82},"buggy2":{"x":67,"y":3617,"w":102,"h":82},"buggy3":{"x":303,"y":3617,"w":102,"h":82},"buggy4":{"x":539,"y":3617,"w":102,"h":82},"heli1":{"x":763,"y":3627,"w":125,"h":62},"heli2":{"x":1000,"y":3627,"w":123,"h":62},"heli3":{"x":55,"y":3863,"w":126,"h":62},"heli4":{"x":292,"y":3863,"w":123,"h":62},"blimp1":{"x":479,"y":3844,"w":222,"h":100},"blimp2":{"x":717,"y":3844,"w":218,"h":100},"blimp3":{"x":955,"y":3844,"w":213,"h":100},"blimp4":{"x":9,"y":4080,"w":218,"h":100},"bossUp1":{"x":287,"y":4055,"w":134,"h":150},"bossUp2":{"x":523,"y":4055,"w":134,"h":150},"bossDown1":{"x":757,"y":4055,"w":137,"h":150},"bossDown2":{"x":993,"y":4055,"w":137,"h":150},"tank":{"x":44,"y":4314,"w":147,"h":104},"tankUp":{"x":297,"y":4316,"w":113,"h":100},"tankDown":{"x":520,"y":4313,"w":140,"h":106}};
+const SPR_META = {"rider":{"x":60,"y":75,"w":116,"h":86},"bomber":{"x":306,"y":84,"w":96,"h":67},"runsoldier1":{"x":550,"y":68,"w":79,"h":100},"runsoldier2":{"x":790,"y":68,"w":72,"h":100},"runsoldier3":{"x":1024,"y":68,"w":76,"h":100},"runsoldier4":{"x":82,"y":304,"w":72,"h":100},"runbrute1":{"x":306,"y":295,"w":95,"h":118},"runbrute2":{"x":543,"y":295,"w":93,"h":118},"runbrute3":{"x":778,"y":295,"w":96,"h":118},"runbrute4":{"x":1015,"y":295,"w":94,"h":118},"mech1":{"x":62,"y":526,"w":111,"h":128},"mech2":{"x":300,"y":526,"w":108,"h":128},"mech3":{"x":534,"y":526,"w":111,"h":128},"mech4":{"x":771,"y":526,"w":109,"h":128},"soldierUp1":{"x":1033,"y":540,"w":58,"h":100},"soldierUp2":{"x":89,"y":776,"w":58,"h":100},"soldierDown1":{"x":320,"y":776,"w":68,"h":100},"soldierDown2":{"x":556,"y":776,"w":68,"h":100},"bruteUp1":{"x":782,"y":767,"w":88,"h":118},"bruteUp2":{"x":1018,"y":767,"w":87,"h":118},"bruteDown1":{"x":73,"y":1003,"w":90,"h":118},"bruteDown2":{"x":309,"y":1003,"w":90,"h":118},"mechUp1":{"x":541,"y":998,"w":97,"h":128},"mechUp2":{"x":777,"y":998,"w":98,"h":128},"mechDown1":{"x":1005,"y":998,"w":114,"h":128},"mechDown2":{"x":60,"y":1234,"w":115,"h":128},"motoUp":{"x":321,"y":1252,"w":66,"h":92},"motoDown":{"x":562,"y":1252,"w":55,"h":92},"jeep":{"x":751,"y":1258,"w":150,"h":80},"jeepUp":{"x":1021,"y":1259,"w":81,"h":78},"jeepDown":{"x":79,"y":1495,"w":77,"h":78},"blimp":{"x":240,"y":1475,"w":227,"h":118},"gatlingTop":{"x":534,"y":1482,"w":111,"h":104},"boss":{"x":721,"y":1461,"w":210,"h":146},"frostTop":{"x":1010,"y":1482,"w":104,"h":104},"laserTop":{"x":68,"y":1722,"w":100,"h":96},"gatling":{"x":294,"y":1715,"w":119,"h":110},"goo":{"x":534,"y":1715,"w":112,"h":110},"missile":{"x":762,"y":1715,"w":128,"h":110},"flame":{"x":1024,"y":1715,"w":76,"h":110},"tesla":{"x":59,"y":1951,"w":117,"h":110},"frost":{"x":298,"y":1951,"w":112,"h":110},"mortar":{"x":531,"y":1951,"w":117,"h":110},"laser":{"x":762,"y":1951,"w":127,"h":110},"gooTop":{"x":1010,"y":1954,"w":103,"h":104},"missileTop":{"x":66,"y":2190,"w":104,"h":104},"flameTop":{"x":301,"y":2190,"w":106,"h":104},"teslaTop":{"x":538,"y":2190,"w":104,"h":104},"mortarTop":{"x":774,"y":2190,"w":104,"h":104},"buggy":{"x":995,"y":2200,"w":134,"h":84},"shieldman1":{"x":69,"y":2424,"w":97,"h":108},"shieldman2":{"x":302,"y":2424,"w":104,"h":108},"shieldman3":{"x":537,"y":2424,"w":106,"h":108},"shieldman4":{"x":774,"y":2424,"w":103,"h":108},"shieldmanUp1":{"x":1007,"y":2426,"w":110,"h":104},"shieldmanUp2":{"x":64,"y":2662,"w":108,"h":104},"shieldmanDown1":{"x":295,"y":2662,"w":117,"h":104},"shieldmanDown2":{"x":532,"y":2662,"w":115,"h":104},"medic1":{"x":789,"y":2662,"w":74,"h":104},"medic2":{"x":1025,"y":2662,"w":73,"h":104},"medic3":{"x":80,"y":2898,"w":75,"h":104},"medic4":{"x":317,"y":2898,"w":74,"h":104},"medicUp1":{"x":567,"y":2900,"w":45,"h":100},"medicUp2":{"x":803,"y":2900,"w":45,"h":100},"medicUp3":{"x":1039,"y":2900,"w":45,"h":100},"medicUp4":{"x":95,"y":3136,"w":45,"h":100},"medicDown1":{"x":316,"y":3136,"w":75,"h":100},"medicDown2":{"x":552,"y":3136,"w":75,"h":100},"medicDown3":{"x":788,"y":3136,"w":75,"h":100},"medicDown4":{"x":1024,"y":3136,"w":75,"h":100},"moto1":{"x":66,"y":3384,"w":104,"h":76},"moto2":{"x":302,"y":3384,"w":103,"h":76},"moto3":{"x":538,"y":3384,"w":103,"h":76},"moto4":{"x":774,"y":3384,"w":104,"h":76},"jeep1":{"x":998,"y":3385,"w":127,"h":74},"jeep2":{"x":55,"y":3621,"w":126,"h":74},"jeep3":{"x":291,"y":3621,"w":126,"h":74},"jeep4":{"x":526,"y":3621,"w":127,"h":74},"buggy1":{"x":775,"y":3617,"w":102,"h":82},"buggy2":{"x":1011,"y":3617,"w":102,"h":82},"buggy3":{"x":67,"y":3853,"w":102,"h":82},"buggy4":{"x":303,"y":3853,"w":102,"h":82},"heli1":{"x":527,"y":3863,"w":125,"h":62},"heli2":{"x":764,"y":3863,"w":123,"h":62},"heli3":{"x":999,"y":3863,"w":126,"h":62},"heli4":{"x":56,"y":4099,"w":123,"h":62},"blimp1":{"x":243,"y":4080,"w":222,"h":100},"blimp2":{"x":481,"y":4080,"w":218,"h":100},"blimp3":{"x":719,"y":4080,"w":213,"h":100},"blimp4":{"x":953,"y":4080,"w":218,"h":100},"bossUp1":{"x":51,"y":4291,"w":134,"h":150},"bossUp2":{"x":287,"y":4291,"w":134,"h":150},"bossDown1":{"x":521,"y":4291,"w":137,"h":150},"bossDown2":{"x":757,"y":4291,"w":137,"h":150},"tank":{"x":988,"y":4314,"w":147,"h":104},"tankUp":{"x":61,"y":4552,"w":113,"h":100},"tankDown":{"x":284,"y":4549,"w":140,"h":106}};
 const SPR_SCALE = 0.5;
 const ATLAS = document.getElementById('atlasSrc');
 function sprSize(key, mul) {
   const s = SPR_META[key];
   if (!s) return { w: 0, h: 0 };
   return { w: s.w * SPR_SCALE * (mul || 1), h: s.h * SPR_SCALE * (mul || 1) };
+}
+/* 炮口位置：贴图里的炮口（相对塔心，单位=贴图宽高的比例）随塔一起旋转，所以直接用
+   贴图坐标乘 (瞄准角 + PI + sprRot)，保证炮弹永远从炮口出来 */
+function towerRot(t) { return t.angle + Math.PI + ((t.def || TOWERS[t.key]).sprRot || 0); }
+function muzzlePoint(t, def) {
+  const z = def.sprTower ? sprSize(def.sprTower, def.sprScale || 0.78) : { w: 48, h: 48 };
+  const mu = def.muzzle || [-0.42, 0];   // 贴图里炮口在左侧，随塔旋转后正好指向瞄准方向
+  const mx = mu[0] * z.w, my = mu[1] * z.h;
+  const a = towerRot(t);
+  return { x: t.x + mx * Math.cos(a) - my * Math.sin(a), y: t.y + mx * Math.sin(a) + my * Math.cos(a) };
+}
+function muzzleDist(def) {
+  if (!def || !def.sprTower) return 24;
+  const z = sprSize(def.sprTower, def.sprScale || 0.78);
+  const mu = def.muzzle || [-0.42, 0];
+  return Math.hypot(mu[0] * z.w, mu[1] * z.h);
 }
 function drawSpriteFoot(key, cx, footY, mul, opt) {
   const s = SPR_META[key];
@@ -615,15 +631,15 @@ const TOWERS = {
     dmg:[8,12,16], cd:0.25, rangeT:2.5, kind:'bullet', accent:'#c9d5e2', sprTower:'gatlingTop',
     desc:'高频单体，最便宜的“墙”，前期主力、后期占位。' },
   goo: { key:'goo', name:'黏液', cost:10, upCost:5,
-    slow:[0.34,0.46,0.58], cd:0.70, dur:2.0, rangeT:2.5, kind:'slow', accent:'#8ce06a', sprTower:'gooTop', sprScale:0.88, bright:1.12, iconZoom:1.06,
+    slow:[0.34,0.46,0.58], cd:0.70, dur:2.0, rangeT:2.5, kind:'slow', accent:'#8ce06a', sprTower:'gooTop', sprScale:0.88, bright:1.12, muzzle:[-0.33,-0.04], iconZoom:1.06,
     puddleR:[15,18,21], puddleLife:2.6,
     desc:'不造成伤害，直接糊在被打中的那一只身上减速，地面不留痕迹；没被喷到的照常跑。升级提高减速幅度与持续时间。' },
   missile: { key:'missile', name:'导弹', cost:20, upCost:15,
     dmg:[55,90,130], splashDmg:[28,45,70], splashR:56, cd:1.1, rangeT:3.5,
-    kind:'projectile', accent:'#ff7a4d', sprTower:'missileTop', sprScale:0.92, bright:1.08, iconZoom:1.06,
+    kind:'projectile', accent:'#ff7a4d', sprTower:'missileTop', sprScale:0.92, bright:1.08, sprRot:-1.571, muzzle:[0,-0.23], iconZoom:1.06,
     desc:'远程溅射，能打空中单位；直线飞行路径上的核心输出。' },
   flame: { key:'flame', name:'火焰', cost:50, upCost:40,
-    dmg:[22,36,52], cd:0.35, rangeT:2.0, kind:'flame', accent:'#ffb03a', sprTower:'flameTop', sprScale:0.90, bright:1.12, iconFilter:'brightness(1.16) saturate(1.05)',
+    dmg:[22,36,52], cd:0.35, rangeT:2.0, kind:'flame', accent:'#ffb03a', sprTower:'flameTop', sprScale:0.90, bright:1.12, muzzle:[-0.42,0], iconFilter:'brightness(1.16) saturate(1.05)',
     desc:'短程范围灼烧，专治密集地面队列。' },
   tesla: { key:'tesla', name:'电磁', cost:70, upCost:50,
     dmg:[220,360,520], cd:0.85, rangeT:2.5, kind:'chain', accent:'#79d4ff', sprTower:'teslaTop', sprScale:0.80, iconFilter:'brightness(1.12)', iconZoom:0.90,
@@ -632,7 +648,7 @@ const TOWERS = {
     dmg:[8,13,19], freeze:[0.45,0.58,0.70], freezeDur:1.7, cd:1.35, rangeT:2.6, kind:'frost', accent:'#8fd8ff', sprTower:'frostTop', sprScale:0.96, bright:1.02, iconFilter:'brightness(1.04) saturate(1.15)',
     desc:'冰柱命中单体强力减速 45%/58%/70%，只影响被打中的那只，同一队列其他人照常走。' },
   mortar: { key:'mortar', name:'迫击炮', cost:120, upCost:90,
-    dmg:[300,480,700], splashR:92, cd:1.6, rangeT:[2.0,4.0], kind:'mortar', accent:'#b7a6ff', sprTower:'mortarTop', sprScale:0.92, bright:1.14, iconFilter:'brightness(1.14)',
+    dmg:[300,480,700], splashR:92, cd:1.6, rangeT:[2.0,4.0], kind:'mortar', accent:'#b7a6ff', sprTower:'mortarTop', sprScale:0.92, bright:1.14, sprRot:-0.26, muzzle:[-0.185,0.048], iconFilter:'brightness(1.14)',
     desc:'超大溅射、射程极远，但近距离打不到，怕贴脸。' },
   laser: { key:'laser', name:'激光', cost:150, upCost:115,
     dmg:[24,38,56], cd:0.12, rangeT:3.2, kind:'laser', accent:'#ff6b8a', sprTower:'laserTop', sprScale:0.80, iconFilter:'brightness(1.14)', bright:1.02, 
@@ -727,7 +743,7 @@ const ENEMIES = {
   blimp:    { key:'blimp',   name:'飞艇',    hp:1100, speed:42,  reward:12, r:15, dmgGate:3, air:true,  color:'#c8d2dd', frames:['blimp1','blimp2','blimp3','blimp4'], smul:1.0, native:'left' },
   buggy:    { key:'buggy',   name:'EMP 干扰车', hp:200, speed:106, reward:6, r:10, dmgGate:1, air:false, veh:true, color:'#8fe8ff', frames:['buggy1','buggy2','buggy3','buggy4'], smul:1.02, native:'right', suicide:true },
   shieldman:{ key:'shieldman', name:'护盾兵', hp:230, speed:46,  reward:7,  r:9,  dmgGate:1, air:false, color:'#5fe0d0', frames:['shieldman1','shieldman2','shieldman3','shieldman4'], up:['shieldmanUp1','shieldmanUp2'], down:['shieldmanDown1','shieldmanDown2'], smul:0.88, native:'left', shield:240 },
-  medic:    { key:'medic',   name:'医疗兵',  hp:170,  speed:50,  reward:6,  r:9,  dmgGate:1, air:false, color:'#b9e6a0', frames:['medic1','medic2','medic3','medic4'], up:['medicUp1','medicUp2'], down:['medicDown1','medicDown2'], smul:0.88, native:'left', heal:true }
+  medic:    { key:'medic',   name:'医疗兵',  hp:170,  speed:50,  reward:6,  r:9,  dmgGate:1, air:false, color:'#b9e6a0', frames:['medic1','medic2','medic3','medic4'], up:['medicUp1','medicUp2','medicUp3','medicUp4'], down:['medicDown1','medicDown2','medicDown3','medicDown4'], smul:0.88, native:'left', heal:true }
 };
 
 /* ---------- 全局状态 ---------- */
@@ -1275,7 +1291,7 @@ function killEnemy(e) {
 function applySlow(e, amt, dur) {
   if (!e || e.dead) return;
   const k = e.def.slowRes == null ? 1 : e.def.slowRes;
-  const a = amt * k;
+  const a = Math.min(.85, amt * k);   // 上限 85%，避免四阶冰霜超出 100% 反向行走
   if (a <= 0) return;
   e.slowT = Math.max(e.slowT || 0, dur);
   e.slowAmt = Math.max(e.slowAmt || 0, a);
@@ -1485,15 +1501,27 @@ function updateTowers(dt) {
       if (Math.random() < .4) impactSparks(target.x, target.y, 1);
       sfx('laser');
     } else if (def.kind === 'projectile' || def.kind === 'mortar') {
-      sfx(def.kind === 'mortar' ? 'launch' : 'missile');
-      G.shots.push({
-        x: t.x, y: t.y, tx: target.x, ty: target.y, target,
-        speed: def.kind === 'mortar' ? 300 : 520,
-        src: t.key,
-        dmg: lvl(def.dmg, t), splash: def.splashR || 0,
-        splashDmg: def.kind === 'mortar' ? lvl(def.dmg, t) : lvl(def.splashDmg, t),
-        type: def.kind, color: def.accent
-      });
+      // 从炮口（而不是塔心）出膛
+      const mp = muzzlePoint(t, def), ox = mp.x, oy = mp.y;
+      if (def.kind === 'mortar') {
+        const dd = Math.hypot(target.x - ox, target.y - oy);
+        sfx('launch'); sfx('whistle');
+        G.shots.push({
+          x: ox, y: oy, x0: ox, y0: oy, tx: target.x, ty: target.y, target,
+          t: 0, dur: Math.min(1.0, Math.max(.26, dd / 260)), H: Math.min(58, Math.max(20, dd * .22)),
+          src: t.key, dmg: lvl(def.dmg, t), splash: def.splashR || 0,
+          splashDmg: lvl(def.dmg, t), type: 'mortar', color: def.accent
+        });
+      } else {
+        sfx('missile');
+        G.shots.push({
+          x: ox, y: oy, tx: target.x, ty: target.y, target,
+          speed: 520, src: t.key,
+          dmg: lvl(def.dmg, t), splash: def.splashR || 0,
+          splashDmg: lvl(def.splashDmg, t),
+          type: 'projectile', color: def.accent
+        });
+      }
     }
   }
 }
@@ -1522,7 +1550,7 @@ function hit(pred, dmg, target) {
     if (e.hp <= 0) killEnemy(e);
   }
 }
-function splashDamage(x, y, radius, dmg) {
+function splashDamage(x, y, radius, dmg, kind) {
   for (const e of G.enemies) {
     if (e.dead) continue;
     const d = Math.hypot(e.x - x, e.y - y);
@@ -1534,7 +1562,7 @@ function splashDamage(x, y, radius, dmg) {
     }
   }
   explosion(x, y, radius);
-  sfx('hit');
+  sfx(kind === 'mortar' ? 'mortarHit' : 'hit');
 }
 
 /* 炮弹爆炸：中心闪光 + 双层冲击环 + 火球 + 烟团 + 碎片 */
@@ -1606,6 +1634,16 @@ function updateGoo(dt) {
 
 function updateShots(dt) {
   for (const s of G.shots) {
+    if (s.type === 'mortar') {          // 抛物线：锁定落点，边飞边升高
+      s.t += dt;
+      const k = Math.min(1, s.t / s.dur);
+      s.x = s.x0 + (s.tx - s.x0) * k;
+      s.y = s.y0 + (s.ty - s.y0) * k;
+      s.h = 4 * s.H * k * (1 - k);
+      s.ang = (s.ang || 0) + dt * 7;
+      if (k >= 1) { boom(s); s.done = true; }
+      continue;
+    }
     if (s.target && !s.target.dead && (s.type === 'projectile' || s.type === 'ice')) { s.tx = s.target.x; s.ty = s.target.y; }
     const dx = s.tx - s.x, dy = s.ty - s.y, d = Math.hypot(dx, dy);
     const step = s.speed * dt;
@@ -1636,7 +1674,7 @@ function boom(s) {
     sfx('shot');
     return;
   }
-  if (s.type === 'mortar') splashDamage(s.tx, s.ty, s.splash, s.dmg);
+  if (s.type === 'mortar') splashDamage(s.tx, s.ty, s.splash, s.dmg, 'mortar');
   else {
     if (s.target && !s.target.dead) {
       damageEnemy(s.target, s.dmg);
@@ -2216,7 +2254,7 @@ function drawTower(t) {
     ctx.globalAlpha = .16;
     ctx.beginPath(); ctx.arc(0, 0, z.w * .44 * k, 0, 6.283); ctx.lineWidth = 1.2; ctx.strokeStyle = ringCol; ctx.stroke();
     ctx.globalAlpha = 1;
-    ctx.rotate(t.angle + Math.PI);
+    ctx.rotate(towerRot(t));
     ctx.scale(k, k);
     const tierB = t.level === 3 ? 1.07 : (t.level === 2 ? 1.02 : 1);
     ctx.shadowColor = 'rgba(8,14,6,.62)'; ctx.shadowBlur = 7; ctx.shadowOffsetY = 3;
@@ -2229,7 +2267,8 @@ function drawTower(t) {
     }
     ctx.restore();
     if (t.flash > 0) {
-      glowSpot(ctx, t.x + Math.cos(t.angle) * 22, t.y + Math.sin(t.angle) * 22, 12, '255,220,150', Math.min(1, t.flash * 6));
+      const mp = muzzlePoint(t, def);
+      glowSpot(ctx, mp.x, mp.y, 12, '255,220,150', Math.min(1, t.flash * 6));
     }
   } else {
     drawTowerShape(ctx, t.key, t.x, t.y, t.angle, t.level, t.flash,
@@ -2678,16 +2717,18 @@ function drawEnemyBody(e) {
 function drawShot(s) {
   const t = G.time;
   if (s.type === 'mortar') {
-    const d = Math.hypot(s.tx - s.x, s.ty - s.y);
-    const h = Math.min(46, d * .35) * Math.abs(Math.sin(Math.min(1, d / 220) * 3.14));
-    shadowBlob(ctx, s.x, s.y, 8, 4, .3);
+    const h = s.h || 0;
+    shadowBlob(ctx, s.x, s.y, 7 + h * .05, 3.2, .26);
     ctx.save();
     ctx.translate(s.x, s.y - h);
-    ctx.fillStyle = '#efe6ff';
-    ctx.beginPath(); ctx.ellipse(0, 0, 6, 8, s.ang || 0, 0, 6.283); ctx.fill();
+    ctx.rotate(s.ang || 0);
+    ctx.fillStyle = '#efe6ff'; rr(ctx, -6.5, -3.2, 13, 6.4, 3); ctx.fill();
+    ctx.strokeStyle = 'rgba(40,30,60,.45)'; ctx.lineWidth = 1; rr(ctx, -6.5, -3.2, 13, 6.4, 3); ctx.stroke();
     ctx.fillStyle = '#b7a6ff';
-    ctx.beginPath(); ctx.arc(0, 0, 3, 0, 6.283); ctx.fill();
-    glowSpot(ctx, 0, 0, 14, '183,166,255', .55);
+    ctx.beginPath(); ctx.moveTo(6.5, -3.2); ctx.lineTo(10.5, 0); ctx.lineTo(6.5, 3.2); ctx.closePath(); ctx.fill();
+    ctx.restore();
+    ctx.save(); ctx.globalCompositeOperation = 'lighter';
+    glowSpot(ctx, s.x, s.y - h, 9 + h * .08, '183,166,255', .38);
     ctx.restore();
   } else if (s.type === 'projectile') {
     ctx.save();
@@ -4044,7 +4085,7 @@ function sfx(kind, size) {
   const now = a.currentTime;
   const minGap = { shot: .045, boom: .07, tesla: .05, flame: .07, laser: .09, goo: .09,
     frost: .07, coin: .03, die: .045, launch: .08, click: .04, boss: 1,
-    missile: .07, hit: .05,
+    missile: .07, hit: .05, whistle: .2, mortarHit: .06,
     emp: .2, shieldHit: .09, shieldBreak: .05, heal: .25, achv: 1, bossDie: 1,
     pause: .12, resume: .12 }[kind] || 0;
   if (lastPlay[kind] && now - lastPlay[kind] < minGap) return;
@@ -4175,9 +4216,22 @@ function sfx(kind, size) {
       }
       break;
     }
-    case 'launch':
-      noiseHit(a, { t, dur: .24, vol: .09, freq: 1000, freq2: 2200, type: 'bandpass', q: 1.2 });
-      tone(a, { f: 210, f2: 520, type: 'sine', t, dur: .2, vol: .07 });
+    case 'launch':                               // 迫击炮出膛：闷、沉、带气浪
+      tone(a, { f: 150 * rnd(.93, 1.07), f2: 46, type: 'sine', t, dur: .26, vol: .26, atk: .004 });
+      tone(a, { f: 70, f2: 40, type: 'triangle', t, dur: .3, vol: .1, atk: .006 });
+      noiseHit(a, { t, dur: .17, vol: .13, freq: 520, freq2: 90, q: .7 });
+      noiseHit(a, { t: t + .02, dur: .05, vol: .05, freq: 2600, freq2: 1200, type: 'bandpass', q: 1.6 });
+      break;
+    case 'whistle':                              // 炮弹在空中的呼啸（由高到低）
+      tone(a, { f: 800 * rnd(.94, 1.06), f2: 300, type: 'sine', t: t + .12, dur: .55, vol: .05, atk: .14 });
+      tone(a, { f: 1180, f2: 430, type: 'sine', t: t + .12, dur: .55, vol: .022, atk: .14, detune: 9 });
+      noiseHit(a, { t: t + .12, dur: .5, vol: .022, freq: 3200, freq2: 900, type: 'bandpass', q: 2.2 });
+      break;
+    case 'mortarHit':                            // 落地爆炸：比导弹更沉、更闷
+      tone(a, { f: 86 * rnd(.94, 1.06), f2: 26, type: 'sine', t, dur: .55, vol: .3, atk: .004 });
+      noiseHit(a, { t, dur: .5, vol: .2, freq: 760, freq2: 90, q: .7 });
+      noiseHit(a, { t, dur: .08, vol: .1, freq: 3600, type: 'highpass' });
+      tone(a, { f: 210, f2: 60, type: 'triangle', t: t + .03, dur: .3, vol: .07 });
       break;
     case 'sell':
       tone(a, { f: 520, f2: 200, type: 'triangle', t, dur: .2, vol: .1 });
