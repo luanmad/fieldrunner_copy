@@ -3383,7 +3383,7 @@ function loop(now) {
 
 function step(dt) {
   G.time += dt;
-  if (G.started && !G.over) G.playT += dt / (G.speed || 1);   // 真实用时，2× 不减少记录时间
+  if (G.started && !G.over) G.playT += dt;   // 计时按 1× 折算：倍速只省玩家自己的时间，不改变成绩用时
   if (G.skillCd) {
     if (G.skillCd.air > 0) G.skillCd.air = Math.max(0, G.skillCd.air - dt);
     if (G.skillCd.freeze > 0) G.skillCd.freeze = Math.max(0, G.skillCd.freeze - dt);
@@ -4108,7 +4108,7 @@ function showOverlay(kind) {
       '<h1>基地失守</h1>' +
       '<p>你守到了第 <b>' + G.wave + '</b> 波，得分 <b>' + G.score + '</b>。</p>' +
       tips.map(t => '<p style="color:#8b95a3">' + t + '</p>').join('') +
-      '<p style="color:#8b95a3">本局用时 <b>' + hallTime(G._hallRec.ms) + '</b> · 剩余金钱 <b>$' + Math.round(G.money) + '</b> · ' + MAPS[G.map].name + ' · ' + DIFFS[G.diff].name + '</p>' +
+      '<p style="color:#8b95a3">本局用时 <b>' + hallTime(G._hallRec.ms) + '</b>（按 1× 折算） · 剩余金钱 <b>$' + Math.round(G.money) + '</b> · ' + MAPS[G.map].name + ' · ' + DIFFS[G.diff].name + '</p>' +
       hallSaveHTML() +
       '<div class="go"><button class="big" id="ovAgain">再来一局</button><button class="btn" id="ovMenu">换个地图</button><button class="btn" id="ovHall">PK 榜</button></div>';
     document.getElementById('ovAgain').onclick = () => {
@@ -4153,7 +4153,7 @@ function showOverlay(kind) {
     const all = hallSorted(), top = all.slice(0, 10), online = !!apiBase();
     ovcard.innerHTML =
       '<h1 id="hallTitle">PK榜 <span>PK BOARD</span></h1>' +
-      '<p>排位：<b>总分</b> → 是否通关 → <b>通关用时</b>（短者优先）→ <b>剩余生命</b> → <b>剩余金钱</b>。每位玩家只留自己最好的一局。</p>' +
+      '<p>排位：<b>总分</b> → 是否通关 → <b>通关用时</b>（短者优先）→ <b>剩余生命</b> → <b>剩余金钱</b>。每位玩家只留自己最好的一局。用时按 1× 折算，开倍速不会让成绩变好看。</p>' +
       (top.length ? hallRows(top, true) : '<p style="color:#8b95a3">榜上还没有人。打完一局，就能把名字刻上去。</p>') +
       (top.length ? '<p class="hallnote">点一行，看那一局的终局战场。</p>' : '') +
       '<p class="hallnote">' + (online ? '在线榜 · 所有玩家共用服务器数据' : '本机榜 · 未配置排行榜服务器，只有这台机器的记录')
