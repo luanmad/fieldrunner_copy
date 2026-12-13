@@ -152,13 +152,13 @@ const audit = (ip, act, ok, note) => {
 function better(a, b) {                       // a 是否优于 b
   if (a.score !== b.score) return a.score > b.score;
   if (+a.win !== +b.win) return +a.win > +b.win;
-  const am = a.ms || 1e12, bm = b.ms || 1e12;
-  if (am !== bm) return am < bm;
   if (a.lives !== b.lives) return a.lives > b.lives;
   if (a.money !== b.money) return a.money > b.money;
+  const am = a.ms || 1e12, bm = b.ms || 1e12;
+  if (am !== bm) return am < bm;             // 用时只在前几项全同分时才比较
   return !a.saved && !!b.saved;              // 完全同分时，正式结局优先于中途存档
 }
-const ORDER = 'ORDER BY score DESC, win DESC, CASE WHEN ms > 0 THEN ms ELSE 999999999999 END ASC, lives DESC, money DESC';
+const ORDER = 'ORDER BY score DESC, win DESC, lives DESC, money DESC, CASE WHEN ms > 0 THEN ms ELSE 999999999999 END ASC';
 
 const ROW_FIELDS = 'id,name,score,ms,lives,money,wave,map,diff,mode,mut,win,relay,kills,leaks,saved,date,length(coalesce(shot,\'\')) AS shotLen';
 
