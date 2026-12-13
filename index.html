@@ -3373,7 +3373,8 @@ let last = performance.now();
 function loop(now) {
   const raw = Math.min(0.05, (now - last) / 1000);
   last = now;
-  const steps = (!G.started || G.paused || G.over) ? 0 : G.speed;
+  const ovShown = !!(overlay && overlay.style.display !== 'none');
+  const steps = (!G.started || G.paused || G.over || ovShown) ? 0 : G.speed;
   for (let i = 0; i < steps; i++) step(raw);
   if (G.flash > 0) G.flash -= raw;
   if (G.hurt > 0) G.hurt = Math.max(0, G.hurt - raw * 1.4);
@@ -4063,6 +4064,7 @@ function overlayX(fn) {
 }
 let curOv = '';
 let hallFreshAt = 0;
+let ACCT_BACK = 'start';
 function showOverlay(kind) {
   curOv = kind;
   overlay.style.display = 'flex';
@@ -4520,6 +4522,13 @@ function showOverlay(kind) {
     });
   } else if (kind === 'acct') {
     const on = acctOn(), online = !!apiBase();
+    const acctExit = () => {
+      const back = ACCT_BACK === 'set' || ACCT_BACK === 'slots' ? ACCT_BACK : '';
+      if (back) { ACCT_BACK = 'start'; showOverlay(back); return; }
+      if (G.started && !G.over) { overlay.style.display = 'none'; syncPauseTag(); }
+      else showOverlay('start');
+    };
+    const acctBack = () => acctExit();
     const acTry = fn => { Promise.resolve().then(fn).catch(e => acSay('连不上服务器：' + (e && e.message ? e.message : e) + '。检查设置里的榜单地址')); };
     const acSay = (txt, ok) => {
       const el = document.getElementById('acMsg');
@@ -4536,7 +4545,14 @@ function showOverlay(kind) {
       ovcard.innerHTML = '<h1>账号 <span>ACCOUNT</span></h1>' +
         '<p class="hint">账号存在 PK 榜服务器上，现在没连服务器，登录 / 注册都用不了。<br>本机自托管时地址会自动指向当前端口。</p>' +
         '<div class="go"><button class="big" id="acBack">返回</button></div>';
-      document.getElementById('acBack').onclick = () => showOverlay('start');
+      document.getElementById('acBack').onclick = acctBack;
+    const onEnter = (ids, btn) => ids.forEach(id => {
+      const el = document.getElementById(id);
+      if (el) el.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); document.getElementById(btn).click(); } });
+    });
+    onEnter(['lgAcc', 'lgPwd', 'lgCap'], 'lgGo');
+    onEnter(['rgEmail', 'rgName', 'rgPwd', 'rgPwd2', 'rgCap', 'rgCode'], 'rgGo');
+    onEnter(['fpEmail', 'fpCap', 'fpCode', 'fpPwd'], 'fpGo');
       overlayX(() => { overlay.style.display = 'none'; });
       return;
     }
@@ -4598,7 +4614,14 @@ function showOverlay(kind) {
           acctOff(); acSay('已退出登录'); showOverlay('start');
         });
       };
-      document.getElementById('acBack').onclick = () => showOverlay('start');
+      document.getElementById('acBack').onclick = acctBack;
+    const onEnter = (ids, btn) => ids.forEach(id => {
+      const el = document.getElementById(id);
+      if (el) el.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); document.getElementById(btn).click(); } });
+    });
+    onEnter(['lgAcc', 'lgPwd', 'lgCap'], 'lgGo');
+    onEnter(['rgEmail', 'rgName', 'rgPwd', 'rgPwd2', 'rgCap', 'rgCode'], 'rgGo');
+    onEnter(['fpEmail', 'fpCap', 'fpCode', 'fpPwd'], 'fpGo');
       document.getElementById('acSlots').onclick = () => showOverlay('slots');
       const impBtn = document.getElementById('acImport');
       if (impBtn) impBtn.onclick = () => {
@@ -4656,7 +4679,14 @@ function showOverlay(kind) {
       '<div class="go"><button class="big" id="acBack">返回</button></div>' +
       '<p class="hallnote">不注册也能玩：存档只在本机、成绩要在结算时留名才进 PK 榜。</p>';
 
-    document.getElementById('acBack').onclick = () => showOverlay('start');
+    document.getElementById('acBack').onclick = acctBack;
+    const onEnter = (ids, btn) => ids.forEach(id => {
+      const el = document.getElementById(id);
+      if (el) el.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); document.getElementById(btn).click(); } });
+    });
+    onEnter(['lgAcc', 'lgPwd', 'lgCap'], 'lgGo');
+    onEnter(['rgEmail', 'rgName', 'rgPwd', 'rgPwd2', 'rgCap', 'rgCode'], 'rgGo');
+    onEnter(['fpEmail', 'fpCap', 'fpCode', 'fpPwd'], 'fpGo');
     const tabs = Array.from(ovcard.querySelectorAll('.accttabs button'));
     const panes = { login: 'acPLogin', reg: 'acPReg', forgot: 'acPForgot' };
     const switchTab = name => {
@@ -4697,8 +4727,8 @@ function showOverlay(kind) {
         account, pwd, captchaId: capL.dataset.id, captchaCode: cap.value }) });
       if (j && j.ok) {
         acctSet(j);
-        if (j.user && j.user.mustChange) { acSay('首次登录，先改掉初始密码'); showOverlay('acct'); return; }
-        acSay('欢迎回来，' + acctNick()); showOverlay('acct');
+        toast('欢迎回来，' + acctNick());
+        acctExit();
       } else { acSay((j && j.error) || '登录失败'); loadCap(capL); cap.value = ''; }
     });
 
@@ -4721,7 +4751,7 @@ function showOverlay(kind) {
       const j = await apiJson('/api/auth/register', { method: 'POST', body: JSON.stringify({
         email, name, pwd, code, ticket: tkStore.register,
         captchaId: capR.dataset.id, captchaCode: document.getElementById('rgCap').value }) });
-      if (j && j.ok) { acctSet(j); acSay('注册成功，' + acctNick()); showOverlay('acct'); }
+      if (j && j.ok) { acctSet(j); toast('注册成功，' + acctNick()); acctExit(); }
       else { acSay((j && j.error) || '注册失败'); loadCap(capR); }
     });
 
@@ -4737,7 +4767,7 @@ function showOverlay(kind) {
       if (!code) return acSay('先取邮箱验证码');
       if (pwd.length < 8) return acSay('新密码至少 8 位');
       const j = await apiJson('/api/auth/password/reset', { method: 'POST', body: JSON.stringify({ email, code, pwd, ticket: tkStore.reset }) });
-      if (j && j.ok) { acctSet(j); acSay('密码已重置，已自动登录'); showOverlay('acct'); }
+      if (j && j.ok) { acctSet(j); toast('密码已重置，已自动登录'); acctExit(); }
       else acSay((j && j.error) || '重置失败');
     });
     overlayX(() => { overlay.style.display = 'none'; });
@@ -4873,6 +4903,7 @@ function showOverlay(kind) {
       '<div class="setrow"><span>音效</span><input id="cSfx" type="range" min="0" max="100" value="' + Math.round(CFG.sfx * 100) + '"><em id="cSfxV">' + Math.round(CFG.sfx * 100) + '</em></div>' +
       '<div class="setrow"><span>粒子</span><button class="switch ' + (CFG.particles ? 'on' : '') + '" id="cPar">' + (CFG.particles ? '开' : '关') + '</button><em style="width:auto">爆炸与火花特效</em></div>' +
       '<div class="setrow"><span>屏幕</span><button class="switch" id="cFs">全屏横屏</button><button class="switch" id="cFsExit">退出全屏</button><em style="width:auto">iPhone 点「分享 → 添加到主屏幕」，从图标打开即全屏</em></div>' +
+      '<div class="setrow"><span>账号</span><button class="switch" id="cAcct">' + (acctOn() ? '个人设置' : '登录 / 注册') + '</button><em style="width:auto">' + (acctOn() ? hallEsc(acctNick()) + ' · 改密码、资料、存档同步' : '登录后云端存档、成绩自动上榜') + '</em></div>' +
       '<div class="setrow" style="margin-top:18px;align-items:center"><span>榜单</span><input id="cApi" type="url" placeholder="https://你的域名" value="' + ((CFG.api == null ? (DEFAULT_API || selfHostBase()) : CFG.api) || '') + '" style="flex:1;min-width:0;font-size:12px;padding:7px 9px;border-radius:8px;background:#141a20;border:1px solid #5d6875;color:#cfdae6">' +
       '<button class="switch" id="cApiSave">连通</button></div>' +
       '<div class="setrow"><span></span><em style="width:auto">' + (CFG.api == null && !DEFAULT_API && selfHostBase()
@@ -4893,6 +4924,7 @@ function showOverlay(kind) {
     const fsB = document.getElementById('cFs'), fsX = document.getElementById('cFsExit');
     if (fsB) fsB.onclick = () => enterLandscapeFullscreen();
     if (fsX) fsX.onclick = () => exitLandscapeFullscreen();
+    document.getElementById('cAcct').onclick = () => { ACCT_BACK = 'set'; showOverlay('acct'); };
     document.getElementById('cApiSave').onclick = async () => {
       const v = (document.getElementById('cApi').value || '').trim().replace(/\/+$/, '');
       CFG.api = v; saveCfg(); admSetToken('');
