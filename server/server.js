@@ -71,6 +71,29 @@ CREATE TABLE IF NOT EXISTS admin(
   code_exp INTEGER NOT NULL DEFAULT 0,
   updated INTEGER NOT NULL DEFAULT 0
 );
+CREATE TABLE IF NOT EXISTS users(
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  name TEXT NOT NULL UNIQUE,
+  pwd TEXT NOT NULL,
+  tok TEXT,
+  profile TEXT,
+  created INTEGER NOT NULL DEFAULT 0,
+  updated INTEGER NOT NULL DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS saves(
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  uid INTEGER NOT NULL,
+  owner TEXT NOT NULL,
+  name TEXT NOT NULL,
+  data TEXT NOT NULL,
+  meta TEXT,
+  shot TEXT,
+  pub INTEGER NOT NULL DEFAULT 1,
+  plays INTEGER NOT NULL DEFAULT 0,
+  created INTEGER NOT NULL DEFAULT 0,
+  updated INTEGER NOT NULL DEFAULT 0,
+  UNIQUE(uid, name)
+);
 CREATE TABLE IF NOT EXISTS audit(
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   ts INTEGER, ip TEXT, act TEXT, ok INTEGER, note TEXT
@@ -133,6 +156,34 @@ const ORDER = 'ORDER BY score DESC, win DESC, CASE WHEN ms > 0 THEN ms ELSE 9999
 
 const ROW_FIELDS = 'id,name,score,ms,lives,money,wave,map,diff,mode,mut,win,kills,leaks,saved,date,length(coalesce(shot,\'\')) AS shotLen';
 
+/* ---------------- 玩家账号 ---------------- */
+const scrypt = (pwd, salt) => crypto.scryptSync(String(pwd), salt, 32).toString('hex');
+const hashPwd = pwd => { const salt = crypto.randomBytes(8).toString('hex'); return salt + ':' + scrypt(pwd, salt); };
+const checkPwd = (pwd, stored) => {
+  const [salt, h] = String(stored || '').split(':');
+  if (!salt || !h) return false;
+  const a = Buffer.from(h, 'hex'), b = Buffer.from(scrypt(pwd, salt), 'hex');
+  return a.length === b.length && crypto.timingSafeEqual(a, b);
+};
+const userByToken = req => {
+  const t = (req.headers.authorization || '').replace(/^Bearer\s+/i, '');
+  const row = t ? db.prepare('SELECT * FROM users WHERE tok = ?').get(t) : null;
+  return row || null;
+};
+const pubUser = u => ({
+  id: u.id, name: u.name, created: u.created,
+  profile: (() => { try { return JSON.parse(u.profile || '{}'); } catch (e) { return {}; } })()
+});
+const metaOf = m => {
+  const o = (m && typeof m === 'object') ? m : {};
+  return JSON.stringify({
+    map: clean(o.map, 24), diff: clean(o.diff, 24), mode: clean(o.mode, 24),
+    wave: int(o.wave, 0, 9999), score: int(o.score, 0, 1e9),
+    lives: int(o.lives, 0, 999), money: int(o.money, 0, 1e9),
+    towers: int(o.towers, 0, 999), ts: int(o.ts || now(), 0, 1e15)
+  });
+};
+
 /* ---------------- 邮件（SMTP AUTH LOGIN，零依赖） ---------------- */
 function sendMail(to, subject, text) {
   return new Promise((resolve, reject) => {
@@ -188,7 +239,7 @@ function sendMail(to, subject, text) {
 }
 
 /* ---------------- 管理员会话 ---------------- */
-const sessions = new Map();     // token -> {exp}
+const sessions = new Map();     // token -> {exp, uid}（uid 为空表示管理员）
 const newToken = () => crypto.randomBytes(24).toString('hex');
 const auth = req => {
   const t = (req.headers.authorization || '').replace(/^Bearer\s+/i, '') ||
@@ -427,6 +478,138 @@ const server = http.createServer(async (req, res) => {
       db.prepare(`DELETE FROM hall WHERE id NOT IN (SELECT id FROM hall ${ORDER} LIMIT ${HALL_MAX})`).run();
       audit(ip, 'import', true, 'rows=' + rows.length);
       return okJson(res, { ok: true, applied: n });
+    }
+
+    /* 玩家：注册 */
+    if (p === '/api/user/register' && req.method === 'POST') {
+      const b = await readBody(req);
+      const name = clean(b.name, 12).trim();
+      const pwd = String(b.pwd || '');
+      if (!/^[\u4e00-\u9fa5A-Za-z0-9_-]{2,12}$/.test(name)) return okJson(res, { ok: false, error: '名号 2–12 位，只能用中英文、数字、下划线、短横线' });
+      if (pwd.length < 6) return okJson(res, { ok: false, error: '密码至少 6 位' });
+      if (db.prepare('SELECT 1 FROM users WHERE name = ?').get(name)) return okJson(res, { ok: false, error: '这个名号已经有人用了' });
+      const tok = crypto.randomBytes(24).toString('hex');
+      const profile = JSON.stringify(b.profile && typeof b.profile === 'object' ? b.profile : {});
+      const r = db.prepare('INSERT INTO users(name,pwd,tok,profile,created,updated) VALUES(?,?,?,?,?,?)')
+        .run(name, hashPwd(pwd), tok, profile, now(), now());
+      const u = db.prepare('SELECT * FROM users WHERE id = ?').get(r.lastInsertRowid);
+      audit(ip, 'user-register', true, name);
+      return okJson(res, { ok: true, token: tok, user: pubUser(u) });
+    }
+
+    /* 玩家：登录 */
+    if (p === '/api/user/login' && req.method === 'POST') {
+      const b = await readBody(req);
+      const name = clean(b.name, 12).trim();
+      const u = db.prepare('SELECT * FROM users WHERE name = ?').get(name);
+      if (!u || !checkPwd(String(b.pwd || ''), u.pwd)) return okJson(res, { ok: false, error: '名号或密码不对' }, 401);
+      const tok = crypto.randomBytes(24).toString('hex');
+      db.prepare('UPDATE users SET tok = ?, updated = ? WHERE id = ?').run(tok, now(), u.id);
+      audit(ip, 'user-login', true, name);
+      return okJson(res, { ok: true, token: tok, user: pubUser(u) });
+    }
+
+    /* 玩家：我的资料 / 改资料 / 退出 */
+    if (p === '/api/user/me') {
+      const u = userByToken(req);
+      if (!u) return okJson(res, { ok: false, error: '未登录' }, 401);
+      return okJson(res, { ok: true, user: pubUser(u) });
+    }
+    if (p === '/api/user/profile' && req.method === 'POST') {
+      const u = userByToken(req);
+      if (!u) return okJson(res, { ok: false, error: '未登录' }, 401);
+      const b = await readBody(req);
+      const pr = b.profile && typeof b.profile === 'object' ? b.profile : {};
+      const out = {};
+      for (const k of ['nick', 'gender', 'age', 'city', 'sign', 'avatar']) {
+        if (pr[k] != null) out[k] = clean(String(pr[k]), k === 'sign' ? 60 : 24);
+      }
+      db.prepare('UPDATE users SET profile = ?, updated = ? WHERE id = ?').run(JSON.stringify(out), now(), u.id);
+      return okJson(res, { ok: true, profile: out });
+    }
+    if (p === '/api/user/logout' && req.method === 'POST') {
+      const u = userByToken(req);
+      if (u) db.prepare('UPDATE users SET tok = NULL WHERE id = ?').run(u.id);
+      return okJson(res, { ok: true });
+    }
+
+    /* 玩家：云端存档（只有登录玩家才会落库） */
+    if (p === '/api/saves') {
+      const u = userByToken(req);
+      if (!u) return okJson(res, { ok: false, error: '未登录' }, 401);
+      if (req.method === 'GET') {
+        const rows = db.prepare('SELECT id,owner,name,meta,pub,plays,created,updated FROM saves WHERE uid = ? ORDER BY updated DESC LIMIT 30').all(u.id)
+          .map(x => { let m = {}; try { m = JSON.parse(x.meta || '{}'); } catch (e) {} return Object.assign({}, x, { meta: m }); });
+        return okJson(res, { ok: true, rows });
+      }
+      if (req.method === 'POST') {
+        const b = await readBody(req);
+        const name = clean(b.name, 12).trim() || '存档';
+        const data = String(b.data || '');
+        if (!data || data.length > 900000) return okJson(res, { ok: false, error: '存档内容为空或过大' });
+        const shot = clean(b.shot, 200000);
+        const meta = metaOf(b.meta);
+        const pub = b.pub === 0 ? 0 : 1;
+        const old = db.prepare('SELECT id FROM saves WHERE uid = ? AND name = ?').get(u.id, name);
+        let id;
+        if (old) {
+          db.prepare('UPDATE saves SET data=?, shot=?, meta=?, pub=?, owner=?, updated=? WHERE id=?')
+            .run(data, shot, meta, pub, u.name, now(), old.id);
+          id = old.id;
+        } else {
+          id = db.prepare('INSERT INTO saves(uid,owner,name,data,shot,meta,pub,plays,created,updated) VALUES(?,?,?,?,?,?,?,?,?,?)')
+            .run(u.id, u.name, name, data, shot, meta, pub, 0, now(), now()).lastInsertRowid;
+        }
+        const cnt = db.prepare('SELECT COUNT(*) AS c FROM saves WHERE uid = ?').get(u.id).c;
+        if (cnt > 20) db.prepare('DELETE FROM saves WHERE uid = ? AND id NOT IN (SELECT id FROM saves WHERE uid = ? ORDER BY updated DESC LIMIT 20)').run(u.id, u.id);
+        return okJson(res, { ok: true, id: Number(id) });
+      }
+    }
+
+    /* 存档详情（本人，或已公开的接力档） */
+    if (p.startsWith('/api/save/') && p.split('/').length === 4 && req.method === 'GET') {
+      const id = +p.split('/')[3];
+      const row = db.prepare('SELECT * FROM saves WHERE id = ?').get(id);
+      if (!row) return okJson(res, { ok: false, error: '存档不存在' }, 404);
+      const u = userByToken(req);
+      if (!(u && u.id === row.uid) && !row.pub) return okJson(res, { ok: false, error: '这是别人的私人存档' }, 403);
+      if (u && u.id !== row.uid) db.prepare('UPDATE saves SET plays = plays + 1 WHERE id = ?').run(id);
+      let m = {}; try { m = JSON.parse(row.meta || '{}'); } catch (e) {}
+      return okJson(res, { ok: true, row: { id: row.id, owner: row.owner, name: row.name, pub: row.pub, meta: m, data: row.data, shot: row.shot } });
+    }
+
+    /* 公开 / 取消公开（仅本人） */
+    if (p.endsWith('/pub') && p.startsWith('/api/save/') && req.method === 'POST') {
+      const id = +p.split('/')[3];
+      const u = userByToken(req);
+      if (!u) return okJson(res, { ok: false, error: '未登录' }, 401);
+      const row = db.prepare('SELECT * FROM saves WHERE id = ?').get(id);
+      if (!row) return okJson(res, { ok: false, error: '存档不存在' }, 404);
+      if (row.uid !== u.id) return okJson(res, { ok: false, error: '只能改自己的存档' }, 403);
+      const b = await readBody(req);
+      const pub = b.pub ? 1 : 0;
+      db.prepare('UPDATE saves SET pub = ?, updated = ? WHERE id = ?').run(pub, now(), id);
+      return okJson(res, { ok: true, pub });
+    }
+
+    /* 删除（仅本人） */
+    if (p.startsWith('/api/save/') && p.split('/').length === 4 && req.method === 'DELETE') {
+      const id = +p.split('/')[3];
+      const u = userByToken(req);
+      if (!u) return okJson(res, { ok: false, error: '未登录' }, 401);
+      const row = db.prepare('SELECT * FROM saves WHERE id = ?').get(id);
+      if (!row) return okJson(res, { ok: false, error: '存档不存在' }, 404);
+      if (row.uid !== u.id) return okJson(res, { ok: false, error: '这是别人的存档' }, 403);
+      db.prepare('DELETE FROM saves WHERE id = ?').run(id);
+      return okJson(res, { ok: true });
+    }
+
+    /* 接力档：所有公开存档 */
+    if (p === '/api/relay') {
+      const lim = Math.min(60, Math.max(1, +(url.searchParams.get('limit') || 30)));
+      const rows = db.prepare('SELECT id,owner,name,meta,pub,plays,updated FROM saves WHERE pub = 1 ORDER BY updated DESC LIMIT ' + lim).all()
+        .map(x => { let m = {}; try { m = JSON.parse(x.meta || '{}'); } catch (e) {} return Object.assign({}, x, { meta: m }); });
+      return okJson(res, { ok: true, rows, count: db.prepare('SELECT COUNT(*) AS c FROM saves WHERE pub = 1').get().c });
     }
 
     /* 管理员：审计日志 */

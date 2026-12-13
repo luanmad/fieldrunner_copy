@@ -237,6 +237,17 @@
   .htag{display:inline-block;margin-left:4px;padding:1px 5px;border-radius:5px;font-style:normal;
     font-size:9.5px;font-weight:800;letter-spacing:.2px;vertical-align:1px;
     background:rgba(255,255,255,.1);color:#cfdae6;border:1px solid rgba(255,255,255,.16);}
+  .htag.king{background:linear-gradient(180deg,#ffe08a,#e2a030);color:#3a2405;border-color:#ffeec0;}
+  .htag.star{background:linear-gradient(180deg,#c8b3ff,#8a68d8);color:#20122f;border-color:#dccdff;}
+  .htag.dia{background:rgba(120,210,255,.18);color:#a6e2ff;border-color:rgba(120,210,255,.45);}
+  .htag.plat{background:rgba(140,230,200,.15);color:#9fe8cf;border-color:rgba(140,230,200,.38);}
+  .acctcard{display:flex;gap:10px;align-items:center;margin:8px 0 4px}
+  .acctcard .av{width:38px;height:38px;border-radius:50%;display:flex;align-items:center;justify-content:center;
+    background:linear-gradient(180deg,#3c4552,#222a33);border:1px solid #5d6875;font-size:17px;flex:0 0 auto}
+  .acctcard b{font-size:15px;color:#ffd67a}
+  .acctcard span{display:block;font-size:11px;color:#8b95a3}
+  .hint{font-size:11px;color:#8b95a3;line-height:1.55;margin:6px 0 0}
+  .hint b{color:#ffd166}
   .htag.marshal{background:linear-gradient(180deg,#ffd97a,#e8a12a);color:#3a2405;border-color:#ffe9b8;}
   .htag.clean{background:rgba(120,220,190,.16);color:#8fe7cf;border-color:rgba(120,220,190,.4);}
   .htag.fast{background:rgba(140,190,255,.16);color:#a8cdfb;border-color:rgba(140,190,255,.4);}
@@ -481,7 +492,9 @@
         <button class="btn sec on" id="btnSound">音效</button>
         <button class="btn sec" id="btnSet">设置</button>
         <button class="btn sec" id="btnAch">成就</button>
-        <button class="btn sec" id="btnHall" title="十大元帅排行榜">十大元帅</button>
+        <button class="btn sec" id="btnHall" title="PK 榜：全服战绩排行">PK榜</button>
+        <button class="btn sec" id="btnRelay" title="接力档：载入其他玩家公开的存档">接力档</button>
+        <button class="btn sec" id="btnAcct">账号</button>
         <button class="btn sec" id="btnSlot" title="命名存档：输入名号保存这一局，下次接着打">存档</button>
         <button class="btn sec" id="btnRestart">重开</button>
         <button class="btn sec" id="btnCap" title="观战：隐藏所有界面，只留战场（H）">观战</button>
@@ -698,7 +711,7 @@ const TOWERS = {
     desc:'不造成伤害，直接糊在被打中的那一只身上减速，地面不留痕迹；没被喷到的照常跑。升级提高减速幅度与持续时间。' },
   missile: { key:'missile', name:'导弹', cost:20, upCost:15,
     dmg:[55,90,130], splashDmg:[28,45,70], splashR:56, cd:1.1, rangeT:3.5,
-    kind:'projectile', accent:'#ff7a4d', sprTower:'missileTop', sprScale:0.92, bright:1.08, sprRot:-1.571, muzzle:[0,-0.23], iconZoom:1.06,
+    kind:'projectile', accent:'#ff7a4d', sprTower:'missileTop', sprScale:0.92, bright:1.08, sprRot:1.571, muzzle:[0,0.23], iconZoom:1.06,
     desc:'远程溅射，能打空中单位；直线飞行路径上的核心输出。' },
   flame: { key:'flame', name:'火焰', cost:50, upCost:40,
     dmg:[22,36,52], cd:0.35, rangeT:2.0, kind:'flame', accent:'#ffb03a', sprTower:'flameTop', sprScale:0.90, bright:1.12, muzzle:[-0.42,0], iconFilter:'brightness(1.16) saturate(1.05)',
@@ -863,7 +876,7 @@ function newGame(mapKey, diffKey, modeKey) {
 function snapData() {
   const data = {
     v: 2, map: G.map, diff: G.diff, mode: G.mode, mut: G.mut, timeLeft: G.timeLeft,
-    wave: G.wave, money: G.money, lives: G.lives, score: G.score,
+    wave: G.wave, money: G.money, lives: G.lives, score: G.score, playT: G.playT || 0,
     kills: G.kills, built: G.built, stat: G.stat,
     towers: G.towers.map(t => ({ key: t.key, c: t.c, r: t.r, level: t.level, spent: t.spent, branch: t.branch || null }))
   };
@@ -902,6 +915,7 @@ function loadData(data) {
     paused: false, speed: 1, over: false, started: true,
     showGrid: keepGrid, sound: keepSound, time: 0, flash: 0, shake: 0, hurt: 0, banner: null
   };
+  G.playT = data.playT || 0;
   G.mut = MUTS[data.mut] ? data.mut : 'none';
   G.timeLeft = data.timeLeft != null ? data.timeLeft : null;
   applyMut(G);
@@ -925,7 +939,7 @@ function slotAll() {
   try { const a = JSON.parse(localStorage.getItem(SLOT_KEY) || '[]'); return Array.isArray(a) ? a : []; } catch (e) { return []; }
 }
 function slotWrite(a) { try { localStorage.setItem(SLOT_KEY, JSON.stringify(a.slice(0, SLOT_MAX))); } catch (e) {} }
-async function slotSave(rawName) {
+async function slotSave(rawName, pub) {
   const name = (rawName || '').trim().slice(0, 8);
   if (!name) { toast('没输入名号，不保存'); return null; }
   if (!G.started) { toast('还没开局'); return null; }
@@ -933,7 +947,8 @@ async function slotSave(rawName) {
   const shot = hallShot(480);
   const hrec = Object.assign(hallRec(false), { shot, saved: 1, date: Date.now() });
   const all = slotAll();
-  const rec = { name, ts: Date.now(), data: snapData(), shot, hrec };
+  const data = snapData();
+  const rec = { name, ts: Date.now(), data, shot, hrec };
   const i = all.findIndex(x => x.name === name);
   if (i >= 0) all[i] = rec; else all.unshift(rec);
   slotWrite(all);
@@ -947,7 +962,21 @@ async function slotSave(rawName) {
   const arr = slotAll(), j = arr.findIndex(x => x.name === name);
   if (j >= 0) { arr[j].rank = rank; arr[j].hrec = hrec; arr[j].shot = shot; slotWrite(arr); }
   rec.rank = rank;
-  toast(rank ? '已存档「' + name + '」· 榜上第 ' + rank + ' 名' : '已存档「' + name + '」');
+  // 账号玩家：同步到云端（可公开到接力档）
+  let cloud = null;
+  if (acctOn() && apiBase()) {
+    cloud = await cloudSavePut(name, data, {
+      map: G.map, diff: G.diff, mode: G.mode, wave: G.wave || 0, score: Math.round(G.score) || 0,
+      lives: G.lives, money: Math.round(G.money) || 0, towers: G.towers.length, ts: Date.now()
+    }, shot, pub !== false);
+  }
+  if (cloud && cloud.ok) {
+    toast('已存档「' + name + '」' + (pub !== false ? ' · 已公开到接力档' : ' · 已同步云端') + (rank ? ' · 第 ' + rank + ' 名' : ''));
+  } else if (acctOn()) {
+    toast('已存本机；云端没同步上' + (rank ? ' · 榜上第 ' + rank + ' 名' : ''));
+  } else {
+    toast(rank ? '已存档「' + name + '」· 榜上第 ' + rank + ' 名' : '已存档「' + name + '」');
+  }
   return rec;
 }
 function slotLoad(i) {
@@ -2513,7 +2542,7 @@ function drawSpriteEnemy(e, ang) {
   let flip;
   if (vertical && d.up) { list = (sa < 0) ? d.up : d.down; flip = false; }
   else flip = (d.native === 'left') ? (ca >= 0) : (ca < 0);
-  const key = e.air ? list[0] : list[Math.floor(e.traveled / 9 + e.wob * 4) % list.length];
+  const key = list[Math.floor((e.air ? t * 13 + e.wob * 3 : e.traveled / 9 + e.wob * 4)) % list.length];
   const z = sprSize(key, mul);
   const foot = e.air ? e.y + 24 : e.y + d.r * 0.62;
   const bob = 0;   // 空中单位保持平稳，不做上下浮动
@@ -2523,7 +2552,19 @@ function drawSpriteEnemy(e, ang) {
   const jit = (tracked && e.moving) ? Math.sin(t * 26 + e.wob * 2) * (d.boss ? 0.7 : 0.9) : 0;
 
   if (e.boss) shadowBlob(ctx, e.x + 5, foot - 2, z.w * 0.44, z.h * 0.13, 0.3);
-  drawSpriteFoot(key, e.x + jit, foot - bob + sus, mul, { flip });
+  const needRot = vertical && !d.up && d.veh && !e.air;
+  if (needRot) {
+    // 侧身贴图：整辆按行进方向转，避免上下走时车头朝向不对
+    const s2 = SPR_META[key];
+    if (s2 && ATLAS.complete && ATLAS.naturalWidth) {
+      ctx.save();
+      ctx.translate(e.x + jit, e.y + sus);
+      ctx.rotate(ang);
+      if (e.hit > 0) { ctx.globalCompositeOperation = 'lighter'; }
+      ctx.drawImage(ATLAS, s2.x, s2.y, s2.w, s2.h, -z.w / 2 * 0.8, -z.h / 2 * 0.8, z.w * 0.8, z.h * 0.8);
+      ctx.restore();
+    }
+  } else drawSpriteFoot(key, e.x + jit, foot - bob + sus, mul, { flip });
   if (e.slowT > 0 && !e.air) {
     if (e.slowIce) drawFrostCoat(e, z, foot - bob + sus);
     else drawGooStain(e, z, foot - bob + sus);
@@ -3364,6 +3405,10 @@ function step(dt) {
     let airN = 0;
     for (const e of G.enemies) if (!e.dead && e.air) airN++;
     if (airN !== rotorAirN) { rotorAirN = airN; rotorLevel(airN); }
+    if (airN) {
+      G._rotorT = (G._rotorT || 0) + dt;
+      if (G._rotorT > 0.3) { G._rotorT = 0; sfx('rotor'); }
+    } else G._rotorT = 0;
   }
   if (G.escortMode) updateEscort(dt);
   updateTowers(dt);
@@ -3683,7 +3728,10 @@ function hallEsc(t) { return String(t).replace(/[<>&"]/g, c => ({ '<': '&lt;', '
 /* 榜单称号：和成就联动，写进记录一起排 */
 function hallTags(r, rank) {
   const t = [];
-  if (rank === 1) t.push(['元帅', 'marshal']);
+  if (rank === 1) t.push(['王者', 'king']);
+  else if (rank <= 3) t.push(['星耀', 'star']);
+  else if (rank <= 6) t.push(['钻石', 'dia']);
+  else if (rank <= 10) t.push(['铂金', 'plat']);
   if (r.win && !(r.leaks | 0)) t.push(['滴水不漏', 'clean']);
   if (r.win && (r.ms | 0) > 0 && (r.ms | 0) < 480000) t.push(['速通', 'fast']);
   if (r.win && r.diff === 'hard') t.push(['硬核', 'hard']);
@@ -3764,6 +3812,46 @@ async function hallShotOf(r) {
   } catch (e) {}
   return '';
 }
+/* ---- 玩家账号（fr.acct.v1） ---- */
+let ACCT = null;
+try { ACCT = JSON.parse(localStorage.getItem('fr.acct.v1') || 'null'); } catch (e) { ACCT = null; }
+function acctOn() { return !!(ACCT && ACCT.token && ACCT.name); }
+function acctToken() { return acctOn() ? ACCT.token : ''; }
+function acctNick() {
+  if (!acctOn()) return '';
+  return (ACCT.profile && ACCT.profile.nick) ? ACCT.profile.nick : ACCT.name;
+}
+function acctPersist() {
+  try { ACCT ? localStorage.setItem('fr.acct.v1', JSON.stringify(ACCT)) : localStorage.removeItem('fr.acct.v1'); } catch (e) {}
+  syncAcctBtn();
+}
+function acctSet(r) { ACCT = { name: r.user.name, token: r.token, profile: r.user.profile || {} }; acctPersist(); }
+function acctOff() { ACCT = null; acctPersist(); }
+function syncAcctBtn() {
+  const b = document.getElementById('btnAcct');
+  if (b) { b.textContent = acctOn() ? acctNick() : '账号'; b.classList.toggle('on', acctOn()); }
+}
+async function acctApi(path, opt) {
+  const o = Object.assign({ token: acctToken() }, opt || {});
+  return apiJson(path, o);
+}
+async function cloudSaves() {
+  if (!apiBase() || !acctOn()) return null;
+  try { const j = await acctApi('/api/saves'); return (j && j.ok) ? (j.rows || []) : null; } catch (e) { return null; }
+}
+async function cloudSavePut(name, data, meta, shot, pub) {
+  if (!apiBase() || !acctOn()) return null;
+  try {
+    return await acctApi('/api/saves', { method: 'POST', body: JSON.stringify({ name, data: JSON.stringify(data), meta, shot, pub: pub ? 1 : 0 }) });
+  } catch (e) { return null; }
+}
+async function cloudSaveGet(id) {
+  try { const j = await acctApi('/api/save/' + id); return (j && j.ok) ? j.row : null; } catch (e) { return null; }
+}
+async function relayList() {
+  if (!apiBase()) return null;
+  try { const j = await apiJson('/api/relay?limit=40'); return (j && j.ok) ? (j.rows || []) : null; } catch (e) { return null; }
+}
 function admToken() { try { return sessionStorage.getItem('fr.admin.tok') || ''; } catch (e) { return ''; } }
 function admSetToken(t) { try { t ? sessionStorage.setItem('fr.admin.tok', t) : sessionStorage.removeItem('fr.admin.tok'); } catch (e) {} }
 
@@ -3793,16 +3881,34 @@ function hallRows(top, clickable) {
 }
 /* 结算页里那块“留名” */
 function hallSaveHTML() {
-  if (G._hallSaved) return '<p class="hallnote">已刻入榜单（第 ' + (G._hallRank || '?') + ' 名）。</p>';
+  if (G._hallSaved) return '<p class="hallnote">已刻入 PK 榜（第 ' + (G._hallRank || '?') + ' 名）。</p>';
+  if (acctOn()) {
+    return '<div class="hallsave"><b style="color:#ffd166;font-size:13px">成绩自动记入 PK 榜</b>' +
+      '<p class="hallnote" id="autoNote">正在以「' + hallEsc(ACCT.name) + '」提交…</p></div>';
+  }
   return '<div class="hallsave" id="hallSaveBox">' +
     '<b style="color:#ffd166;font-size:13px">这一局，要留名吗？</b>' +
     '<div class="row"><input id="hallName" maxlength="8" placeholder="名号（8 字以内，留空即无名氏）">' +
     '<button class="btn" id="hallSave">留名千古</button>' +
     '<button class="btn" id="hallAnon">隐姓埋名</button></div>' +
-    '<p class="hallnote">留名后与本机其他记录同台排位，同名只保留最好的一局；榜单只公布前 10（十大元帅），其余进档案库。</p>' +
+    '<p class="hallnote">留名后与全服其他记录同台排位，同名只保留最好的一局；PK 榜只公布前 10，其余进档案库。登录账号可不填名号，直接用自己的名号上榜。</p>' +
     '</div>';
 }
+async function hallAuto() {
+  if (!G._hallRec || G._hallSaved) return;
+  const name = acctOn() ? ACCT.name : '无名氏';
+  let r = null;
+  if (apiBase()) {
+    const up = await hallPush(name, G._hallRec);
+    if (up && up.ok) { r = { rank: up.rank }; await hallPull(); if (up.rank === 1) unlockAch('rank1'); }
+  }
+  if (!r) r = hallSubmit(name, G._hallRec);
+  G._hallSaved = true; G._hallRank = r.rank;
+  const n = document.getElementById('autoNote');
+  if (n) n.textContent = '已以「' + name + '」记入 PK 榜（第 ' + r.rank + ' 名' + (r.rank > 10 ? '，未进前十，已存入档案库' : '') + '）。';
+}
 function hallWireSave() {
+  if (acctOn()) { hallAuto(); return; }
   const box = document.getElementById('hallSaveBox');
   if (!box) return;
   const commit = async (raw) => {
@@ -3989,7 +4095,7 @@ function showOverlay(kind) {
   } else if (kind === 'hall') {
     const all = hallSorted(), top = all.slice(0, 10), online = !!apiBase();
     ovcard.innerHTML =
-      '<h1 id="hallTitle">十大元帅 <span>TEN MARSHALS</span></h1>' +
+      '<h1 id="hallTitle">PK榜 <span>PK BOARD</span></h1>' +
       '<p>排位：<b>总分</b> → 是否通关 → <b>通关用时</b>（短者优先）→ <b>剩余生命</b> → <b>剩余金钱</b>。每位玩家只留自己最好的一局。</p>' +
       (top.length ? hallRows(top, true) : '<p style="color:#8b95a3">榜上还没有人。打完一局，就能把名字刻上去。</p>') +
       (top.length ? '<p class="hallnote">点一行，看那一局的终局战场。</p>' : '') +
@@ -4162,8 +4268,10 @@ function showOverlay(kind) {
       ['btnSound', '音效', '开关音效'],
       ['btnSet', '设置', '音乐、音量、特效'],
       ['btnAch', '成就', '看已解锁的成就'],
-      ['btnHall', '十大元帅', '排行榜与终局战场'],
-      ['btnSlot', '存档', '命名存档 / 载入'],
+      ['btnHall', 'PK榜', '全服战绩排行'],
+      ['btnRelay', '接力档', '载入别人公开的存档'],
+      ['btnAcct', '账号', '登录 / 注册 / 个人资料'],
+      ['btnSlot', '存档', '云端或本机存档 / 载入'],
       ['btnRestart', '重开', '重开这一局'],
       ['btnCap', '观战', '隐藏界面只看战场']
     ];
@@ -4183,11 +4291,87 @@ function showOverlay(kind) {
     });
     overlayX(() => { overlay.style.display = 'none'; });
   } else if (kind === 'slots') {
-    const all = slotAll();
+    const online = !!apiBase();
+    const title = '存档 <span>' + (acctOn() ? '云端 · ' + hallEsc(acctNick()) : '仅本机') + '</span>';
     const cur = (G.started && !G.over)
       ? ('当前进度：' + (MAPS[G.map] ? MAPS[G.map].name : '-') + ' · ' + (DIFFS[G.diff] ? DIFFS[G.diff].name : '-')
          + ' · 第 ' + (G.wave || 0) + ' 波 · $' + Math.round(G.money))
       : '当前没有进行中的对局。';
+    const head = '<h1>' + title + '</h1>' +
+      '<div class="hallsave"><b style="color:#ffd166;font-size:13px">保存本局</b>' +
+      '<div class="row" style="margin-top:8px"><input id="slotName" maxlength="8" placeholder="存档名（8 字以内）" autocomplete="off">' +
+      '<button class="btn" id="slotSave">保存</button></div>' +
+      (acctOn() && online ? '<label class="hint" style="display:flex;align-items:center;justify-content:flex-start;text-align:left;gap:7px;margin-top:8px"><input type="checkbox" id="slotPub" checked style="width:15px;height:15px;flex:0 0 auto;margin:0"><span><b>公开到接力档</b>：其他玩家可载入接力，默认公开</span></label>' : '') +
+      '<p class="hallnote">' + cur + '</p></div>';
+    const foot = '<div class="go"><button class="big" id="slotBack">返回</button>' +
+      (acctOn() ? '' : '<button class="btn" id="slotLogin">登录后云端存档</button>') + '</div>';
+    const tail = () => {
+      const sb = document.getElementById('slotBack');
+      if (sb) sb.onclick = () => { overlay.style.display = 'none'; };
+      const lg = document.getElementById('slotLogin');
+      if (lg) lg.onclick = () => showOverlay('acct');
+      const sv = document.getElementById('slotSave');
+      if (sv) sv.onclick = async () => {
+        const inn = document.getElementById('slotName');
+        const pubBox = document.getElementById('slotPub');
+        sv.disabled = true;
+        const r = await slotSave(inn ? inn.value : '', pubBox ? pubBox.checked : false);
+        sv.disabled = false;
+        if (r) showOverlay('slots');
+      };
+      const nm = document.getElementById('slotName');
+      if (nm) nm.addEventListener('keydown', e => { if (e.key === 'Enter') document.getElementById('slotSave').click(); });
+      overlayX(() => { overlay.style.display = 'none'; });
+    };
+    if (acctOn() && online) {
+      ovcard.innerHTML = head + '<div class="halltable" id="slotList"><p style="color:#8b95a3">正在读取云端存档…</p></div>' + foot;
+      tail();
+      cloudSaves().then(rows => {
+        const box = document.getElementById('slotList');
+        if (!box || curOv !== 'slots') return;
+        if (!rows) { box.innerHTML = '<p style="color:#8b95a3">云端没响应，稍后再试。</p>'; return; }
+        if (!rows.length) { box.innerHTML = '<p style="color:#8b95a3">云端还没有存档。上面输个名字就能存。</p>'; return; }
+        box.innerHTML = rows.map(x => {
+          const m = x.meta || {};
+          return '<div class="slotrow"><div class="sinfo"><b>' + hallEsc(x.name) + '</b>' +
+            '<span>' + (MAPS[m.map] ? MAPS[m.map].name : '-') + ' · ' + (DIFFS[m.diff] ? DIFFS[m.diff].name : '-')
+            + ' · 第 ' + (m.wave || 0) + ' 波 · ' + (m.score | 0) + ' 分 · ' + (x.pub ? '接力档公开' : '私密') + '</span></div>' +
+            '<button class="btn sm" data-load="' + x.id + '">载入</button>' +
+            '<button class="btn sm" data-pub="' + x.id + '" data-v="' + (x.pub ? 1 : 0) + '">' + (x.pub ? '撤回' : '公开') + '</button>' +
+            '<button class="btn sm" data-del="' + x.id + '">删</button></div>';
+        }).join('');
+        box.querySelectorAll('[data-load]').forEach(b => b.onclick = async () => {
+          const row = await cloudSaveGet(+b.dataset.load);
+          if (!row) { toast('读不到这个存档'); return; }
+          let data; try { data = JSON.parse(row.data); } catch (e) { toast('存档已损坏'); return; }
+          overlay.style.display = 'none';
+          if (!loadData(data)) { toast('存档已损坏'); return; }
+          updateHudPrep(); ac(); musicStart();
+          toast('已载入「' + row.name + '」第 ' + (G.wave || 0) + ' 波');
+        });
+        box.querySelectorAll('[data-pub]').forEach(b => b.onclick = async () => {
+          const id = +b.dataset.pub, v = +b.dataset.v ? 0 : 1;
+          try {
+            const j = await acctApi('/api/save/' + id + '/pub', { method: 'POST', body: JSON.stringify({ pub: v }) });
+            if (j && j.ok) { toast(v ? '已公开到接力档' : '已从接力档撤回'); showOverlay('slots'); }
+            else toast((j && j.error) || '操作失败');
+          } catch (e) { toast('服务器没响应'); }
+        });
+        box.querySelectorAll('[data-del]').forEach(b => b.onclick = () => {
+          if (acctOn() && !apiBase()) { toast('云端存档需要连服务器'); return; }
+          confirmBox('删除云端存档', '删掉就找不回来了，接力档里也会一起消失。', '删除', async () => {
+            try {
+              const j = await acctApi('/api/save/' + b.dataset.del, { method: 'DELETE' });
+              if (j && j.ok) { toast('已删除'); showOverlay('slots'); }
+              else toast((j && j.error) || '删除失败');
+            } catch (e) { toast('服务器没响应'); }
+          });
+        });
+      });
+      return;
+    }
+    // 本机模式（无账号 / 未连服务器）
+    const all = slotAll();
     const rows = all.length ? all.map((x, i) => {
       const d = x.data || {};
       return '<div class="slotrow"><div class="sinfo"><b>' + hallEsc(x.name) + '</b>' +
@@ -4196,35 +4380,155 @@ function showOverlay(kind) {
         + (x.rank ? ' · 第 ' + x.rank + ' 名' : '') + '</span></div>' +
         '<button class="btn sm" data-load="' + i + '">载入</button>' +
         '<button class="btn sm" data-del="' + i + '">删</button></div>';
-    }).join('') : '<p style="color:#8b95a3">还没有存档。打一局，输入名号存起来。</p>';
-    ovcard.innerHTML =
-      '<h1>存档 <span>命名存档</span></h1>' +
-      '<p>输入名号保存这一局；下次点顶栏「存档」载入继续。不输入名号就不会保存。存档时的分数、波次和战场画面会一起进排行榜。</p>' +
-      '<div class="hallsave"><b style="color:#ffd166;font-size:13px">保存本局</b>' +
-      '<div class="row" style="margin-top:8px"><input id="slotName" maxlength="8" placeholder="名号（8 字以内）" autocomplete="off">' +
-      '<button class="btn" id="slotSave">保存</button></div>' +
-      '<p class="hallnote">' + cur + '</p></div>' +
-      '<div class="halltable" style="margin-top:10px">' + rows + '</div>' +
-      '<div class="go"><button class="big" id="slotBack">返回</button></div>';
-    document.getElementById('slotBack').onclick = () => { overlay.style.display = 'none'; };
-    document.getElementById('slotSave').onclick = () => {
-      const v = document.getElementById('slotName').value;
-      Promise.resolve(slotSave(v)).then(r => { if (r) showOverlay('slots'); });
-    };
-    document.getElementById('slotName').addEventListener('keydown', e => {
-      if (e.key === 'Enter') document.getElementById('slotSave').click();
-    });
+    }).join('') : '<p style="color:#8b95a3">还没有存档。打一局，输个存档名存起来。</p>';
+    ovcard.innerHTML = head +
+      '<p class="hint">' + (acctOn()
+        ? '现在没连排行榜服务器：存档只留在<b>这台设备</b>，别的机器看不到，也没法公开。'
+        : '还没登录：存档只留在<b>这台设备</b>，清缓存或换设备就没了，也<b>不能</b>公开到接力档。') + '</p>' +
+      '<div class="halltable" style="margin-top:10px">' + rows + '</div>' + foot;
+    tail();
     ovcard.querySelectorAll('[data-load]').forEach(b => {
       b.onclick = () => { if (!slotLoad(+b.dataset.load)) showOverlay('slots'); };
     });
     ovcard.querySelectorAll('[data-del]').forEach(b => {
       b.onclick = () => {
-        const i = +b.dataset.del, a = slotAll().filter((_, k) => k !== i);
-        slotWrite(a); toast('已删除存档'); showOverlay('slots');
+        const i = +b.dataset.del;
+        confirmBox('删除存档', '本机这个存档会被删掉，无法恢复。', '删除', () => {
+          slotWrite(slotAll().filter((_, k) => k !== i)); toast('已删除存档'); showOverlay('slots');
+        });
       };
     });
+  } else if (kind === 'acct') {
+    const on = acctOn(), online = !!apiBase();
+    if (on) {
+      const p = ACCT.profile || {};
+      ovcard.innerHTML =
+        '<h1>账号 <span>' + hallEsc(ACCT.name) + '</span></h1>' +
+        '<div class="acctcard"><div class="av">' + (p.nick ? hallEsc(p.nick.slice(0, 1)) : hallEsc(ACCT.name.slice(0, 1))) + '</div>' +
+        '<div><b>' + hallEsc(p.nick || ACCT.name) + '</b><span>' + (online ? '云端已连接 · 数据自动同步' : '未连服务器 · 暂时只存本机') + '</span></div></div>' +
+        '<p class="hint">个人资料都是<b>选填</b>。填了会显示在自己的资料卡和接力档上，不填也能正常玩。</p>' +
+        '<div class="hallsave" style="margin-top:8px"><div class="row" style="flex-direction:column;align-items:stretch;gap:8px">' +
+        '<input id="acNick" maxlength="12" placeholder="昵称" value="' + hallEsc(p.nick || '') + '" autocomplete="off">' +
+        '<div class="row"><select id="acGender" style="flex:1;padding:8px;border-radius:9px;background:#141a20;color:#cfdae6;border:1px solid #5d6875">' +
+        ['', '男', '女', '保密'].map(v => '<option value="' + v + '"' + (p.gender === v ? ' selected' : '') + '>' + (v || '性别（选填）') + '</option>').join('') +
+        '</select><input id="acAge" maxlength="3" placeholder="年龄" value="' + hallEsc(p.age || '') + '" style="flex:1" autocomplete="off"></div>' +
+        '<input id="acCity" maxlength="16" placeholder="所在城市" value="' + hallEsc(p.city || '') + '" autocomplete="off">' +
+        '<input id="acSign" maxlength="30" placeholder="一句签名" value="' + hallEsc(p.sign || '') + '" autocomplete="off">' +
+        '<div class="row"><button class="btn" id="acSave">保存资料</button><button class="btn" id="acOut">退出登录</button></div>' +
+        '</div></div>' +
+        '<div class="go"><button class="big" id="acBack">返回</button><button class="btn" id="acSlots">我的存档</button></div>';
+      document.getElementById('acSave').onclick = async () => {
+        if (!apiBase()) { toast('没连服务器，资料暂时存不了'); return; }
+        const profile = {
+          nick: (document.getElementById('acNick').value || '').trim(),
+          gender: document.getElementById('acGender').value,
+          age: (document.getElementById('acAge').value || '').trim(),
+          city: (document.getElementById('acCity').value || '').trim(),
+          sign: (document.getElementById('acSign').value || '').trim()
+        };
+        try {
+          const j = await acctApi('/api/user/profile', { method: 'POST', body: JSON.stringify({ profile }) });
+          if (j && j.ok) { ACCT.profile = j.profile || profile; acctPersist(); toast('资料已保存'); showOverlay('acct'); }
+          else toast((j && j.error) || '保存失败');
+        } catch (e) { toast('服务器没响应'); }
+      };
+      document.getElementById('acOut').onclick = () => {
+        confirmBox('退出登录', '退出后存档只留在本机，接力档也要重新登录才能用。', '退出', async () => {
+          try { await acctApi('/api/user/logout', { method: 'POST' }); } catch (e) {}
+          acctOff(); toast('已退出登录'); showOverlay('start');
+        });
+      };
+      document.getElementById('acBack').onclick = () => showOverlay('start');
+      document.getElementById('acSlots').onclick = () => showOverlay('slots');
+      overlayX(() => { overlay.style.display = 'none'; });
+      return;
+    }
+    ovcard.innerHTML =
+      '<h1>账号 <span>登录 / 注册</span></h1>' +
+      '<p class="hint">账号用来把存档同步到云端、并把成绩记进 PK 榜。' + (online ? '' : '<br><b>现在没连排行榜服务器，账号功能用不了。</b>') + '</p>' +
+      '<div class="hallsave" style="margin-top:8px"><b style="color:#ffd166;font-size:13px">登录</b>' +
+      '<div class="row" style="margin-top:8px;flex-direction:column;align-items:stretch;gap:8px">' +
+      '<input id="lgName" maxlength="12" placeholder="名号" autocomplete="off">' +
+      '<input id="lgPwd" type="password" maxlength="24" placeholder="密码" autocomplete="off">' +
+      '<div class="row"><button class="btn" id="lgGo">登录</button></div></div></div>' +
+      '<div class="hallsave" style="margin-top:10px"><b style="color:#ffd166;font-size:13px">注册</b>' +
+      '<div class="row" style="margin-top:8px;flex-direction:column;align-items:stretch;gap:8px">' +
+      '<input id="rgName" maxlength="12" placeholder="名号（2–12 位，中英文数字）" autocomplete="off">' +
+      '<input id="rgPwd" type="password" maxlength="24" placeholder="密码（6 位以上）" autocomplete="off">' +
+      '<input id="rgPwd2" type="password" maxlength="24" placeholder="再输一次密码" autocomplete="off">' +
+      '<div class="row"><button class="btn" id="rgGo">注册并登录</button></div></div>' +
+      '<p class="hallnote">不注册也能玩，只是存档只在本机、成绩不能进 PK 榜。</p></div>' +
+      '<div class="go"><button class="big" id="acBack">返回</button></div>';
+    document.getElementById('acBack').onclick = () => showOverlay('start');
+    document.getElementById('lgGo').onclick = async () => {
+      if (!apiBase()) return toast('没连排行榜服务器');
+      const name = (document.getElementById('lgName').value || '').trim();
+      const pwd = document.getElementById('lgPwd').value || '';
+      if (!name || !pwd) return toast('名号和密码都要填');
+      try {
+        const j = await apiJson('/api/user/login', { method: 'POST', body: JSON.stringify({ name, pwd }) });
+        if (j && j.ok) { acctSet(j); toast('欢迎回来，' + acctNick()); showOverlay('acct'); }
+        else toast((j && j.error) || '登录失败');
+      } catch (e) { toast('服务器没响应'); }
+    };
+    document.getElementById('rgGo').onclick = async () => {
+      if (!apiBase()) return toast('没连排行榜服务器');
+      const name = (document.getElementById('rgName').value || '').trim();
+      const pwd = document.getElementById('rgPwd').value || '';
+      const pwd2 = document.getElementById('rgPwd2').value || '';
+      if (name.length < 2) return toast('名号至少 2 位');
+      if (pwd.length < 6) return toast('密码至少 6 位');
+      if (pwd !== pwd2) return toast('两次密码不一致');
+      try {
+        const j = await apiJson('/api/user/register', { method: 'POST', body: JSON.stringify({ name, pwd }) });
+        if (j && j.ok) { acctSet(j); toast('注册成功，' + acctNick()); showOverlay('acct'); }
+        else toast((j && j.error) || '注册失败');
+      } catch (e) { toast('服务器没响应'); }
+    };
     overlayX(() => { overlay.style.display = 'none'; });
-  } else if (kind === 'admin') {
+  } else if (kind === 'relay') {
+    if (!apiBase()) {
+      ovcard.innerHTML = '<h1>接力档 <span>RELAY</span></h1>' +
+        '<p class="hint">接力档存在排行榜服务器上，现在没连服务器，看不到。</p>' +
+        '<div class="go"><button class="big" id="rlBack">返回</button></div>';
+      document.getElementById('rlBack').onclick = () => showOverlay('start');
+      overlayX(() => { overlay.style.display = 'none'; });
+      return;
+    }
+    ovcard.innerHTML = '<h1>接力档 <span>RELAY</span></h1>' +
+      '<p class="hint">其他玩家公开的存档，谁都能载入接着打。<b>分数从头算</b>，塔、钱、波次照旧。</p>' +
+      '<div class="halltable" id="rlList"><p style="color:#8b95a3">正在读取接力档…</p></div>' +
+      '<div class="go"><button class="big" id="rlBack">返回</button><button class="btn" id="rlUp">刷新</button></div>';
+    document.getElementById('rlBack').onclick = () => showOverlay('start');
+    document.getElementById('rlUp').onclick = () => showOverlay('relay');
+    overlayX(() => { overlay.style.display = 'none'; });
+    relayList().then(rows => {
+      const box = document.getElementById('rlList');
+      if (!box || curOv !== 'relay') return;
+      if (!rows) { box.innerHTML = '<p style="color:#8b95a3">服务器没响应，稍后再试。</p>'; return; }
+      if (!rows.length) { box.innerHTML = '<p style="color:#8b95a3">接力档还是空的。第一个公开存档的人就是它。</p>'; return; }
+      box.innerHTML = rows.map(x => {
+        const m = x.meta || {};
+        return '<div class="slotrow"><div class="sinfo"><b>' + hallEsc(x.name) + '</b>' +
+          '<span>' + hallEsc(x.owner) + ' 提供 · ' + (MAPS[m.map] ? MAPS[m.map].name : '-') + ' · ' + (DIFFS[m.diff] ? DIFFS[m.diff].name : '-')
+          + ' · 第 ' + (m.wave || 0) + ' 波 · 存档分 ' + (m.score | 0) + ' · ❤' + (m.lives | 0) + ' · $' + (m.money | 0)
+          + (x.plays ? ' · 接过 ' + x.plays + ' 次' : '') + '</span></div>' +
+          '<button class="btn sm" data-relay="' + x.id + '">接力</button></div>';
+      }).join('');
+      box.querySelectorAll('[data-relay]').forEach(b => b.onclick = async () => {
+        b.disabled = true;
+        const row = await cloudSaveGet(+b.dataset.relay);
+        if (!row) { b.disabled = false; toast('读不到这个存档'); return; }
+        let data; try { data = JSON.parse(row.data); } catch (e) { toast('存档已损坏'); return; }
+        overlay.style.display = 'none';
+        if (!loadData(data)) { toast('存档已损坏'); return; }
+        G.score = 0; G.playT = 0; G.kills = 0; G.stat = { dmg: {}, leaks: 0 };
+        G.relayFrom = row.owner + ' 的《' + row.name + '》';
+        updateHudPrep(); ac(); musicStart();
+        toast('接力 ' + G.relayFrom + '：分数从 0 开始');
+      });
+    });
+  } else if (kind === 'admin') {  } else if (kind === 'admin') {
     const online = !!apiBase();
     ovcard.innerHTML =
       '<h1>管理员 <span>数据管理</span></h1>' +
@@ -4639,6 +4943,9 @@ document.getElementById('btnMore').addEventListener('click', () => showOverlay('
 if (location.hash === '#admin') setTimeout(() => { try { showOverlay('admin'); } catch (e) {} }, 800);
 document.getElementById('btnSlot').addEventListener('click', () => showOverlay('slots'));
 document.getElementById('btnHall').addEventListener('click', () => { hallWireSave(); showOverlay('hall'); });
+syncAcctBtn();
+document.getElementById('btnRelay').addEventListener('click', () => showOverlay('relay'));
+document.getElementById('btnAcct').addEventListener('click', () => showOverlay('acct'));
 document.getElementById('btnAch').addEventListener('click', () => {
   G._pausedBefore = G.paused; G.paused = true;
   showOverlay('achs');
@@ -4726,7 +5033,7 @@ function rotorLevel(n) {
     src.start();
     rotor = { src, f, lfo, g };
   }
-  const target = Math.min(.05, .016 * n);
+  const target = Math.min(.12, .038 * n);
   rotor.g.gain.setTargetAtTime(n ? target : 0, a.currentTime, n ? .35 : .5);
 }
 function tone(a, o) {
@@ -4766,7 +5073,7 @@ function sfx(kind, size) {
     frost: .07, coin: .03, die: .045, launch: .08, click: .04, boss: 1,
     missile: .07, hit: .05, whistle: .2, mortarHit: .06,
     emp: .2, shieldHit: .09, shieldBreak: .05, heal: .25, achv: 1, bossDie: 1,
-    pause: .12, resume: .12 }[kind] || 0;
+    pause: .12, resume: .12, rotor: .22 }[kind] || 0;
   const gapK = 1 / Math.sqrt(Math.max(1, G.speed || 1));
   if (lastPlay[kind] && now - lastPlay[kind] < minGap * gapK) return;
   lastPlay[kind] = now;
@@ -4821,6 +5128,10 @@ function sfx(kind, size) {
       tone(a, { f: 2400, f2: 420, type: 'square', t: t + .02, dur: .2, vol: .05 });
       noiseHit(a, { t, dur: .3, vol: .1, freq: 5200, freq2: 900, type: 'highpass' });
       tone(a, { f: 92, f2: 44, type: 'sine', t, dur: .3, vol: .12 });
+      break;
+    case 'rotor':                                // 飞机/飞艇的低沉桨声
+      noiseHit(a, { t, dur: .19, vol: .05, freq: 420, freq2: 260, type: 'bandpass', q: 1.6 });
+      tone(a, { f: 72 * rnd(.97, 1.04), f2: 58, type: 'sine', t, dur: .2, vol: .035 });
       break;
     case 'shieldHit':                            // 打在护盾上：金属脆响
       tone(a, { f: 1600 * rnd(.96, 1.05), type: 'triangle', t, dur: .05, vol: .065 });

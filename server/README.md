@@ -34,6 +34,24 @@ node server.js
 | GET/POST/DELETE | `/api/archive` | 档案库读写清空（需 Bearer token） |
 | GET | `/admin` | 独立管理页 |
 
+## 玩家账号与接力档
+
+| 方法 | 路径 | 说明 |
+| --- | --- | --- |
+| POST | `/api/user/register` | 名号+密码注册，直接返回 token |
+| POST | `/api/user/login` | 登录，返回 token |
+| GET | `/api/user/me` | 我的账号与资料 |
+| POST | `/api/user/profile` | 保存个人资料（昵称/性别/年龄/城市/签名，全选填） |
+| POST | `/api/user/logout` | 退出，作废 token |
+| GET/POST | `/api/saves` | 我的云端存档列表 / 保存（同名覆盖，最多 20 个） |
+| GET | `/api/save/:id` | 取存档正文（本人或已公开） |
+| POST | `/api/save/:id/pub` | 公开到接力档 / 撤回（仅本人） |
+| DELETE | `/api/save/:id` | 删除（仅本人，前端有二次确认） |
+| GET | `/api/relay` | 接力档：所有公开存档（含提供者与关卡信息） |
+
+- 密码用 `crypto.scrypt` 加盐哈希，token 24 字节随机、存 `users.tok`，重新登录会顶掉旧 token。
+- 未登录玩家只写本机 localStorage，服务端不接受匿名存档与公开操作。
+
 ## 接前端
 
 游戏内 设置 → 榜单，填 `https://你的域名`，点「连通」。留空则回落到只存本机。
