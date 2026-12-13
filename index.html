@@ -160,7 +160,10 @@
   .tact:active{transform:translateY(2px);}
   .tact.sell{color:#e6edf5;border-color:#626c78;background:linear-gradient(180deg,#4b535e,#333a43);
     box-shadow:0 3px 0 #1a2026,0 6px 14px rgba(0,0,0,.4);}
-  .tact.poor{opacity:.62;cursor:not-allowed;filter:saturate(.55);}
+  .tact.poor{opacity:1;cursor:not-allowed;filter:none;color:#9aa5b1;border-color:#4e5862;
+    background:linear-gradient(180deg,#3d444c,#2b3138);box-shadow:0 3px 0 #191e23,0 5px 12px rgba(0,0,0,.34);}
+  .tact.poor .v{opacity:.66;}
+  .tact.poor:hover{filter:none;}
   .tact.evo{background:linear-gradient(180deg,#ffe583,#f2a92c);border-color:#fff3cc;color:#3a2506;
     box-shadow:0 3px 0 #8a5c13,0 0 0 2px rgba(255,220,140,.45),0 6px 16px rgba(0,0,0,.45);
     animation:evoPulse 1.5s ease-in-out infinite;}
@@ -211,6 +214,29 @@
     background:linear-gradient(180deg,#3b434d,#262d36);border:1px solid #5d6875;border-radius:8px;
     box-shadow:0 2px 8px rgba(0,0,0,.35);}
   .ovx:hover{border-color:#ffb066;color:#ffd8a8;}
+  /* ===== 十大元帅 ===== */
+  .halltable{display:flex;flex-direction:column;gap:5px;margin:10px 0 4px;}
+  .hallrow{display:grid;grid-template-columns:30px 1fr auto;gap:8px;align-items:center;
+    padding:7px 10px;border-radius:9px;background:rgba(255,255,255,.045);border:1px solid rgba(255,255,255,.07);
+    cursor:pointer;transition:border-color .15s,background .15s;}
+  .hallrow:hover{border-color:rgba(255,190,110,.55);background:rgba(255,190,110,.08);}
+  .hallrow .rk{color:#ffcf7a;font-size:13px;text-align:center;font-weight:800;}
+  .hallrow.r1{background:linear-gradient(90deg,rgba(255,196,84,.16),rgba(255,196,84,.04));border-color:rgba(255,196,84,.45);}
+  .hallrow.r2{background:linear-gradient(90deg,rgba(206,220,235,.13),rgba(206,220,235,.03));border-color:rgba(206,220,235,.35);}
+  .hallrow.r3{background:linear-gradient(90deg,rgba(214,140,90,.13),rgba(214,140,90,.03));border-color:rgba(214,140,90,.35);}
+  .hallwrap{max-height:min(50vh,352px);overflow-y:auto;padding-right:3px;}
+  .hallwrap::-webkit-scrollbar{width:6px}
+  .hallwrap::-webkit-scrollbar-thumb{background:rgba(255,255,255,.18);border-radius:3px}
+  .hallrow .nm{font-size:13px;font-weight:800;color:#f2f7fc;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+  .hallrow .sc{font-size:15px;font-weight:900;color:#ffd166;}
+  .hallrow .ex{grid-column:1/-1;font-size:10.5px;color:#8b95a3;font-weight:600;}
+  .hallsave{margin-top:14px;padding:12px;border-radius:11px;background:rgba(255,190,90,.07);border:1px solid rgba(255,190,90,.28);}
+  .hallsave .row{display:flex;gap:8px;align-items:center;margin-top:8px;}
+  .hallsave input{flex:1;min-width:0;font:inherit;font-size:13px;padding:8px 10px;border-radius:9px;
+    color:#f2f7fc;background:#141a20;border:1px solid #5d6875;}
+  .hallsave input:focus{outline:none;border-color:#ffb066;}
+  .hallshot img{width:100%;border-radius:10px;border:1px solid #5f6b79;display:block;margin-top:8px;}
+  .hallnote{font-size:11px;color:#7e8b99;margin-top:8px;line-height:1.6;}
   /* 二次确认 */
   #confirmMask{position:fixed;inset:0;z-index:95;display:none;align-items:center;justify-content:center;padding:16px;
     background:rgba(4,7,10,.62);backdrop-filter:blur(2px);}
@@ -781,10 +807,11 @@ function newGame(mapKey, diffKey, modeKey) {
     spawnQueue: [], spawnTimer: 0,
     placing: null, selected: null,
     paused: false, speed: 1, over: false, started: false,
-    showGrid: true, sound: true, time: 0, flash: 0, shake: 0, hurt: 0, banner: null,
+    showGrid: true, sound: true, time: 0, playT: 0, flash: 0, shake: 0, hurt: 0, banner: null,
     skillCd: { air: 0, freeze: 0 }, aim: null
   };
   G.mut = SEL.mut; G.timeLeft = null; G.escort = null;
+  G._shot = ''; G._hallRec = null; G._hallSaved = false;
   applyMut(G);
   applyMap(G.map);
   const bp = document.getElementById('btnPause');
@@ -959,12 +986,7 @@ function upgradeTower(t) {
   rebuildHud(); renderPanel(); saveGame(); refreshTowerActions(); sfx('upgrade');
 }
 
-function sellTower(t, skipConfirm) {
-  if (!skipConfirm && t.level > 1) {
-    const rf = Math.floor(t.spent * 0.7);
-    confirmBox('出售炮塔', '这将拆掉一座 ' + t.level + ' 级炮塔，返还 $' + rf + '。', '出售', () => sellTower(t, true));
-    return;
-  }
+function sellTower(t) {
   const refund = Math.floor(t.spent * 0.7);
   G.money += refund;
   blocked[idx(t.c, t.r)] = 0;
@@ -3225,6 +3247,7 @@ function loop(now) {
 
 function step(dt) {
   G.time += dt;
+  if (G.started && !G.over) G.playT += dt / (G.speed || 1);   // 真实用时，2× 不减少记录时间
   if (G.skillCd) {
     if (G.skillCd.air > 0) G.skillCd.air = Math.max(0, G.skillCd.air - dt);
     if (G.skillCd.freeze > 0) G.skillCd.freeze = Math.max(0, G.skillCd.freeze - dt);
@@ -3472,16 +3495,21 @@ function refreshTowerActions() {
   const def = tdef(t);
   const maxLv = t.level >= 3;
   const canEvo = t.level === 3 && !t.branch;
+  const brs = canEvo ? Object.keys(BRANCHES[t.key] || {}).map(k => BRANCHES[t.key][k]) : [];
+  const affordEvo = brs.some(b => G.money >= b.cost);   // 两条分支至少有一条买得起
   const afford = G.money >= def.upCost;
-  const dim = canEvo ? false : (maxLv || !afford);   // 能进化时绝不淡化
+  const evoOff = canEvo && !affordEvo;
+  const dim = canEvo ? !affordEvo : (maxLv || !afford);
+  const evoLabel = canEvo ? (affordEvo ? '可进化' : '资金不足') : '已满级';
   box.innerHTML =
     '<button class="tact sell" id="actSell">出售<span class="v">$' + Math.floor(t.spent * .7) + '</span></button>' +
-    '<button class="tact' + (dim ? ' poor' : '') + (canEvo ? ' evo' : '') + '" id="actUp">' +
-      (maxLv ? (canEvo ? '可进化' : '已满级') : '升级') +
+    '<button class="tact' + (dim ? ' poor' : '') + (canEvo && affordEvo ? ' evo' : '') + '" id="actUp"' +
+      (evoOff ? ' disabled aria-disabled="true"' : '') + '>' +
+      (maxLv ? evoLabel : '升级') +
       (maxLv ? '' : '<span class="v">$' + def.upCost + '</span>') + '</button>';
   box.classList.add('show');
   const up = document.getElementById('actUp');
-  if (canEvo) up.onclick = () => showEvoOverlay();
+  if (canEvo) up.onclick = () => { if (affordEvo) showEvoOverlay(); };
   else if (!maxLv && afford) up.onclick = () => upgradeTower(t);
   document.getElementById('actSell').onclick = () => sellTower(t);
   const cvs = document.getElementById('cv');
@@ -3535,6 +3563,109 @@ function showEvoOverlay() {
   syncPauseTag();
 }
 
+/* =========================================================
+   十大元帅排行榜（本地存储；只展示前十，其余进档案库）
+   ========================================================= */
+const HALL_KEY = 'fr.hall.v1', HALL_MAX = 60;
+function hallAll() {
+  try { return JSON.parse(localStorage.getItem(HALL_KEY) || '[]') || []; } catch (e) { return []; }
+}
+function hallWrite(list) {
+  try { localStorage.setItem(HALL_KEY, JSON.stringify(list)); }
+  catch (e) { toast('本地存储已满，请到档案库导出后清理'); }
+}
+/* 排序：总分 → 是否通关 → 用时（短优先）→ 生命 → 剩余金钱 */
+function hallRank(a, b) {
+  if ((b.score || 0) !== (a.score || 0)) return (b.score || 0) - (a.score || 0);
+  if (!!b.win !== !!a.win) return b.win ? 1 : -1;
+  if ((a.ms || 0) !== (b.ms || 0)) return (a.ms || 0) - (b.ms || 0);
+  if ((b.lives || 0) !== (a.lives || 0)) return (b.lives || 0) - (a.lives || 0);
+  return (b.money || 0) - (a.money || 0);
+}
+function hallSorted() { return hallAll().slice().sort(hallRank); }
+function hallEsc(t) { return String(t).replace(/[<>&"]/g, c => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;', '"': '&quot;' }[c])); }
+function hallTime(ms) {
+  const s = Math.max(0, Math.round((ms || 0) / 1000));
+  const m = Math.floor(s / 60);
+  return m + ':' + String(s % 60).padStart(2, '0');
+}
+/* 同一名号只保留最优成绩 */
+function hallSubmit(rawName, rec) {
+  const name = (rawName || '').trim().slice(0, 8) || '无名氏';
+  const all = hallAll();
+  const mine = Object.assign({}, rec, { name });
+  const i = all.findIndex(r => r.name === name);
+  if (i >= 0) { if (hallRank(mine, all[i]) < 0) all[i] = mine; }
+  else all.push(mine);
+  all.sort(hallRank);
+  while (all.length > HALL_MAX) all.pop();
+  hallWrite(all);
+  const idx = all.findIndex(r => r.name === name);
+  return { name, rank: idx < 0 ? 0 : idx + 1 };
+}
+/* 结束时抓一张战场终局图（纯 canvas，不含 DOM 界面） */
+function hallShot() {
+  try {
+    const w = 640, h = Math.round(640 * cv.height / cv.width);
+    const c = document.createElement('canvas'); c.width = w; c.height = h;
+    c.getContext('2d').drawImage(cv, 0, 0, w, h);
+    return c.toDataURL('image/jpeg', .62);
+  } catch (e) { return ''; }
+}
+function hallRec(win) {
+  return { score: Math.round(G.score), ms: Math.round((G.playT || 0) * 1000), lives: G.lives,
+    money: Math.round(G.money), wave: G.wave, map: G.map, diff: G.diff, mode: G.mode,
+    mut: G.mut || 'none', win: !!win, date: Date.now(), shot: G._shot || '' };
+}
+function hallRows(top, clickable) {
+  const medal = ['①', '②', '③'];
+  return '<div class="halltable hallwrap">' + top.map((r, i) =>
+    '<div class="hallrow' + (i < 3 ? ' r' + (i + 1) : '') + '" data-i="' + i + '"' + (clickable && r.shot ? '' : ' style="cursor:default"') + '>' +
+      '<b class="rk">' + (medal[i] || (i + 1)) + '</b>' +
+      '<span class="nm">' + hallEsc(r.name) + (r.win ? ' <em style="font-style:normal;color:#8ad86f;font-size:10px">通关</em>' : '') + '</span>' +
+      '<span class="sc">' + r.score + '</span>' +
+      '<span class="ex">' + (MAPS[r.map] ? MAPS[r.map].name : '-') + ' · ' + (DIFFS[r.diff] ? DIFFS[r.diff].name : '-') + ' · '
+        + '第 ' + (r.wave || 0) + ' 波 · 用时 ' + hallTime(r.ms) + ' · ❤' + (r.lives | 0) + ' · $' + (r.money | 0) + '</span>' +
+    '</div>').join('') + '</div>';
+}
+/* 结算页里那块“留名” */
+function hallSaveHTML() {
+  if (G._hallSaved) return '<p class="hallnote">已刻入榜单（第 ' + (G._hallRank || '?') + ' 名）。</p>';
+  return '<div class="hallsave" id="hallSaveBox">' +
+    '<b style="color:#ffd166;font-size:13px">这一局，要留名吗？</b>' +
+    '<div class="row"><input id="hallName" maxlength="8" placeholder="名号（8 字以内，留空即无名氏）">' +
+    '<button class="btn" id="hallSave">留名千古</button>' +
+    '<button class="btn" id="hallAnon">隐姓埋名</button></div>' +
+    '<p class="hallnote">留名后与本机其他记录同台排位，同名只保留最好的一局；榜单只公布前 10（十大元帅），其余进档案库。</p>' +
+    '</div>';
+}
+function hallWireSave() {
+  const box = document.getElementById('hallSaveBox');
+  if (!box) return;
+  const commit = (raw) => {
+    if (!G._hallRec) return;
+    const r = hallSubmit(raw, G._hallRec);
+    G._hallSaved = true; G._hallRank = r.rank;
+    box.outerHTML = '<p class="hallnote">已刻入榜单（第 ' + r.rank + ' 名' + (r.rank > 10 ? '，未进前十，已存入档案库' : '') + '）。</p>';
+    sfx('achv');
+  };
+  const inp = document.getElementById('hallName');
+  document.getElementById('hallSave').onclick = () => commit(inp ? inp.value : '');
+  document.getElementById('hallAnon').onclick = () => commit('');
+}
+
+function showHallShot(r) {
+  overlay.style.display = 'flex';
+  ovcard.innerHTML =
+    '<h1>' + hallEsc(r.name) + ' <span>终局</span></h1>' +
+    '<p><b>' + r.score + '</b> 分 · ' + (r.win ? '通关' : '第 ' + r.wave + ' 波失守') + ' · 用时 <b>' + hallTime(r.ms) + '</b> · ❤' + r.lives + ' · $' + r.money + '</p>' +
+    '<p style="color:#8b95a3;font-size:12px;margin:2px 0 6px">' + (MAPS[r.map] ? MAPS[r.map].name : '-') + ' · ' + (DIFFS[r.diff] ? DIFFS[r.diff].name : '-') + ' · ' + new Date(r.date || Date.now()).toLocaleDateString('zh-CN', { year: 'numeric', month: '2-digit', day: '2-digit' }) + '</p>' +
+    '<div class="hallshot"><img src="' + r.shot + '" alt="终局战场"></div>' +
+    '<div class="go"><button class="big" id="hsBack">返回榜单</button></div>';
+  document.getElementById('hsBack').onclick = () => showOverlay('hall');
+  overlayX(() => { overlay.style.display = 'none'; });
+}
+
 /* 覆盖层 */
 const overlay = document.getElementById('overlay');
 const ovcard = document.getElementById('ovcard');
@@ -3585,7 +3716,10 @@ function showOverlay(kind) {
       '<div class="go">' +
         (hasSave ? '<button class="big" id="ovGo">继续第 ' + saved.wave + ' 波</button>' : '') +
         '<button class="' + (hasSave ? 'btn' : 'big') + '" id="ovStart">' + (hasSave ? '按上方设置开新局' : '开始布防') + '</button>' +
+        '<button class="btn" id="ovHallHome">十大元帅</button>' +
       '</div>';
+    const hh = document.getElementById('ovHallHome');
+    if (hh) hh.onclick = () => showOverlay('hall');
     ovcard.querySelectorAll('[data-act]').forEach(b => {
       b.onclick = () => {
         const act = b.dataset.act, k = b.dataset.k;
@@ -3625,6 +3759,8 @@ function showOverlay(kind) {
       toast(MAPS[SEL.map].name + ' · ' + DIFFS[SEL.diff].name + ' · ' + MODES[SEL.mode].name);
     };
   } else if (kind === 'lose') {
+    G.over = true;
+    if (!G._hallRec) { G._shot = hallShot(); G._hallRec = hallRec(false); }
     const tips = [];
     if (G.wave > 0) tips.push('当前 ' + MAPS[G.map].name + ' · ' + DIFFS[G.diff].name + ' · ' + MODES[G.mode].name);
     tips.push('试试用加特林铺墙把路折成 S 形，中段放黏液 + 电磁，末端补导弹覆盖空中航路。');
@@ -3633,14 +3769,20 @@ function showOverlay(kind) {
       '<h1>基地失守</h1>' +
       '<p>你守到了第 <b>' + G.wave + '</b> 波，得分 <b>' + G.score + '</b>。</p>' +
       tips.map(t => '<p style="color:#8b95a3">' + t + '</p>').join('') +
-      '<div class="go"><button class="big" id="ovAgain">再来一局</button><button class="btn" id="ovMenu">换个地图</button></div>';
+      '<p style="color:#8b95a3">本局用时 <b>' + hallTime(G._hallRec.ms) + '</b> · 剩余金钱 <b>$' + Math.round(G.money) + '</b> · ' + MAPS[G.map].name + ' · ' + DIFFS[G.diff].name + '</p>' +
+      hallSaveHTML() +
+      '<div class="go"><button class="big" id="ovAgain">再来一局</button><button class="btn" id="ovMenu">换个地图</button><button class="btn" id="ovHall">十大元帅</button></div>';
     document.getElementById('ovAgain').onclick = () => {
       clearSave(); newGame(G.map, G.diff, G.mode); G.started = true;
       overlay.style.display = 'none';
     };
     document.getElementById('ovMenu').onclick = () => { clearSave(); showOverlay('start'); };
+    const hb2 = document.getElementById('ovHall');
+    if (hb2) hb2.onclick = () => { hallWireSave(); showOverlay('hall'); };
+    hallWireSave();
     overlayX(() => { overlay.style.display = 'none'; syncPauseTag(); updateHudPrep(); });
   } else if (kind === 'win') {
+    if (!G._hallRec) { G._shot = hallShot(); G._hallRec = hallRec(true); }
     const saved = Math.max(G.score, +(localStorage.getItem('fr_best') || 0));
     const stars = starOf();
     const dmg = Object.entries(G.stat.dmg || {}).sort((a, b) => b[1] - a[1]).slice(0, 3);
@@ -3655,15 +3797,73 @@ function showOverlay(kind) {
       (rows ? '<p style="color:#8b95a3;margin-bottom:2px">伤害贡献</p><ul class="dmglist">' + rows + '</ul>' : '') +
       (G._newUnlock && G._newUnlock.length
         ? '<p style="color:#ffd166;font-weight:800">解锁新地图：' + G._newUnlock.map(k => MAPS[k].name).join('、') + '！</p>' : '') +
-      '<p style="color:#8b95a3">' + MAPS[G.map].name + ' · ' + DIFFS[G.diff].name + ' 通关（本图最佳 ★' + mapStars(G.map) + '）。去试试其他地图、困难难度或无尽挑战。</p>' +
-      '<div class="go"><button class="big" id="ovAgain">再打一局</button><button class="btn" id="ovMenu">换个地图</button></div>';
+      '<p style="color:#8b95a3">' + MAPS[G.map].name + ' · ' + DIFFS[G.diff].name + ' 通关（本图最佳 ★' + mapStars(G.map) + '）。用时 <b>' + hallTime(G._hallRec.ms) + '</b>。</p>' +
+      hallSaveHTML() +
+      '<div class="go"><button class="big" id="ovAgain">再打一局</button><button class="btn" id="ovMenu">换个地图</button><button class="btn" id="ovHall">十大元帅</button></div>';
     document.getElementById('ovAgain').onclick = () => {
       clearSave(); newGame(G.map, G.diff, G.mode); G.started = true;
       overlay.style.display = 'none';
     };
     document.getElementById('ovMenu').onclick = () => { clearSave(); showOverlay('start'); };
+    const hb = document.getElementById('ovHall');
+    if (hb) hb.onclick = () => { hallWireSave(); showOverlay('hall'); };
+    hallWireSave();
     overlayX(() => { overlay.style.display = 'none'; syncPauseTag(); updateHudPrep(); });
     if (stars === 3) unlockAch('star3');
+  } else if (kind === 'hall') {
+    const all = hallSorted(), top = all.slice(0, 10);
+    ovcard.innerHTML =
+      '<h1>十大元帅 <span>TEN MARSHALS</span></h1>' +
+      '<p>排位：<b>总分</b> → 是否通关 → <b>通关用时</b>（短者优先）→ <b>剩余生命</b> → <b>剩余金钱</b>。每位玩家只留自己最好的一局。</p>' +
+      (top.length ? hallRows(top, true) : '<p style="color:#8b95a3">榜上还没有人。打完一局，就能把名字刻上去。</p>') +
+      (top.length ? '<p class="hallnote">点一行，看那一局的终局战场。</p>' : '') +
+      '<p class="hallnote">档案库共 <b>' + all.length + '</b> 条（含未进前十的底档）。</p>' +
+      '<div class="go"><button class="big" id="hallBack">返回</button><button class="btn" id="hallArch">档案库</button></div>';
+    ovcard.querySelectorAll('.hallrow').forEach(el => {
+      const r = top[+el.dataset.i];
+      if (!r || !r.shot) return;
+      el.onclick = () => showHallShot(r);
+    });
+    document.getElementById('hallBack').onclick = () => showOverlay('start');
+    document.getElementById('hallArch').onclick = () => showOverlay('archive');
+    overlayX(() => { overlay.style.display = 'none'; });
+  } else if (kind === 'archive') {
+    const all = hallSorted();
+    ovcard.innerHTML =
+      '<h1>档案库 <span>全部底档</span></h1>' +
+      '<p>共 <b>' + all.length + '</b> 条。榜单只公布前十，这里留全部记录（最多 ' + HALL_MAX + ' 条，超出自动淘汰最差的）。</p>' +
+      (all.length ? hallRows(all, true) : '<p style="color:#8b95a3">空。</p>') +
+      '<div class="hallsave" style="margin-top:12px"><b style="color:#ffd166;font-size:13px">导出 / 导入</b>' +
+      '<textarea id="archTxt" style="width:100%;height:64px;margin-top:8px;font-size:11px;padding:8px;border-radius:9px;color:#cfdae6;background:#141a20;border:1px solid #5d6875;resize:vertical" placeholder="导出的 JSON 会粘贴到这里；换机器时粘回去点「导入」"></textarea>' +
+      '<div class="row" style="margin-top:8px"><button class="btn" id="archExport">复制导出</button>' +
+      '<button class="btn" id="archImport">导入</button><button class="btn" id="archClear">清空</button></div>' +
+      '<p class="hallnote">导出内容是文字记录，不含终局图（图太大，只留在本机）。</p></div>' +
+      '<div class="go"><button class="big" id="archBack">返回榜单</button></div>';
+    ovcard.querySelectorAll('.hallrow').forEach(el => {
+      const r = all[+el.dataset.i];
+      if (!r || !r.shot) return;
+      el.onclick = () => showHallShot(r);
+    });
+    document.getElementById('archBack').onclick = () => showOverlay('hall');
+    document.getElementById('archExport').onclick = async () => {
+      const data = JSON.stringify(all.map(r => Object.assign({}, r, { shot: '' })));
+      const t = document.getElementById('archTxt'); t.value = data;
+      try { await navigator.clipboard.writeText(data); toast('已复制到剪贴板'); }
+      catch (e) { t.select(); toast('已填入文本框，手动复制即可'); }
+    };
+    document.getElementById('archImport').onclick = () => {
+      const t = document.getElementById('archTxt');
+      try {
+        const arr = JSON.parse(t.value.trim());
+        if (!Array.isArray(arr) || !arr.length) throw 0;
+        hallWrite(arr.slice().sort(hallRank).slice(0, HALL_MAX));
+        toast('已导入 ' + arr.length + ' 条'); sfx('achv'); showOverlay('archive');
+      } catch (e) { toast('JSON 格式不对'); }
+    };
+    document.getElementById('archClear').onclick = () => {
+      confirmBox('清空档案库', '榜单记录与终局图会被全部删除，无法恢复。', '清空', () => { hallWrite([]); showOverlay('archive'); });
+    };
+    overlayX(() => { overlay.style.display = 'none'; });
   } else if (kind === 'set') {
     ovcard.innerHTML =
       '<h1>设置</h1>' +
