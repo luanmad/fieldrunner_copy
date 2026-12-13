@@ -3760,9 +3760,10 @@ function hallWrite(list) {
   }
   catch (e) { toast('本地存储已满，请到档案库导出后清理'); }
 }
-/* 排序：总分 → 是否通关 → 剩余生命 → 剩余金钱 → 用时（短优先，仅前面全同时才比） */
+/* 排序：总分 → 最高波次（越大越前）→ 是否通关 → 剩余生命 → 剩余金钱 → 用时 */
 function hallRank(a, b) {
   if ((b.score || 0) !== (a.score || 0)) return (b.score || 0) - (a.score || 0);
+  if ((b.wave || 0) !== (a.wave || 0)) return (b.wave || 0) - (a.wave || 0);
   if (!!b.win !== !!a.win) return b.win ? 1 : -1;
   if ((b.lives || 0) !== (a.lives || 0)) return (b.lives || 0) - (a.lives || 0);
   if ((b.money || 0) !== (a.money || 0)) return (b.money || 0) - (a.money || 0);
@@ -4164,7 +4165,7 @@ function showOverlay(kind) {
     const all = hallSorted(), top = all.slice(0, 10), online = !!apiBase();
     ovcard.innerHTML =
       '<h1 id="hallTitle">PK榜 <span>PK BOARD</span></h1>' +
-      '<p>排位：<b>总分</b> → 是否通关 → <b>剩余生命</b> → <b>剩余金钱</b> → <b>用时</b>（短者优先）。每位玩家只留自己最好的一局。用时按 1× 折算，只是最后的参考项。</p>' +
+      '<p>排位：<b>总分</b> → <b>最高波次</b>（越大越前）→ 是否通关 → <b>剩余生命</b> → <b>剩余金钱</b> → <b>用时</b>（短者优先）。每位玩家只留自己最好的一局。用时按 1× 折算，只是最后的参考项。</p>' +
       (top.length ? hallRows(top, true) : '<p style="color:#8b95a3">榜上还没有人。打完一局，就能把名字刻上去。</p>') +
       (top.length ? '<p class="hallnote">点一行，看那一局的终局战场。</p>' : '') +
       '<p class="hallnote">' + (online ? '在线榜 · 所有玩家共用服务器数据' : '本机榜 · 未配置排行榜服务器，只有这台机器的记录')
