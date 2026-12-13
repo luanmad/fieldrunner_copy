@@ -30,6 +30,7 @@
   }
   /* ===== 顶栏 ===== */
   .stats{display:flex;align-items:center;gap:8px;flex-wrap:wrap;min-width:0;}
+  #btnMore{display:none;}
   .tools{display:flex;align-items:center;gap:8px;margin-left:auto;}
   #topbar{display:flex;align-items:center;gap:8px;padding:10px 12px;flex-wrap:wrap;
     background:linear-gradient(180deg,#3c444e,#222830);
@@ -225,6 +226,22 @@
   .hallrow.r2{background:linear-gradient(90deg,rgba(206,220,235,.13),rgba(206,220,235,.03));border-color:rgba(206,220,235,.35);}
   .hallrow.r3{background:linear-gradient(90deg,rgba(214,140,90,.13),rgba(214,140,90,.03));border-color:rgba(214,140,90,.35);}
   .hallwrap{max-height:min(50vh,352px);overflow-y:auto;padding-right:3px;}
+  .menugrid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin:10px 0 4px;}
+  .menugrid .pbtn{text-align:center;padding:12px 8px;}
+  .slotrow{display:flex;align-items:center;gap:8px;padding:8px 10px;border-radius:9px;
+    background:rgba(255,255,255,.045);border:1px solid rgba(255,255,255,.07);}
+  .slotrow .sinfo{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px;}
+  .slotrow .sinfo b{font-size:13px;color:#f2f7fc;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+  .slotrow .sinfo span{font-size:10.5px;color:#8b95a3;font-weight:600;}
+  .btn.sm{padding:5px 9px;font-size:11.5px;}
+  .htag{display:inline-block;margin-left:4px;padding:1px 5px;border-radius:5px;font-style:normal;
+    font-size:9.5px;font-weight:800;letter-spacing:.2px;vertical-align:1px;
+    background:rgba(255,255,255,.1);color:#cfdae6;border:1px solid rgba(255,255,255,.16);}
+  .htag.marshal{background:linear-gradient(180deg,#ffd97a,#e8a12a);color:#3a2405;border-color:#ffe9b8;}
+  .htag.clean{background:rgba(120,220,190,.16);color:#8fe7cf;border-color:rgba(120,220,190,.4);}
+  .htag.fast{background:rgba(140,190,255,.16);color:#a8cdfb;border-color:rgba(140,190,255,.4);}
+  .htag.hard{background:rgba(255,130,110,.16);color:#ffab9b;border-color:rgba(255,130,110,.4);}
+  .htag.full{background:rgba(150,240,150,.14);color:#a9ee87;border-color:rgba(150,240,150,.36);}
   .hallwrap::-webkit-scrollbar{width:6px}
   .hallwrap::-webkit-scrollbar-thumb{background:rgba(255,255,255,.18);border-radius:3px}
   .hallrow .nm{font-size:13px;font-weight:800;color:#f2f7fc;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
@@ -363,6 +380,8 @@
     #app{max-width:none;padding:6px 6px 14px;}
     .frame{border-radius:12px;}
     #topbar{padding:7px 7px;gap:6px;}
+    #btnMore{display:inline-block;}
+    #topbar .btn.sec{display:none!important;}
     .stats{width:100%;gap:5px;flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;}
     .stats::-webkit-scrollbar{display:none;}
     .stat{font-size:10.5px;padding:3px 7px;gap:4px;flex:none;}
@@ -445,12 +464,15 @@
         <button class="btn" id="btnNext">出兵 ▶</button>
         <button class="btn" id="btnSpeed">1×</button>
         <button class="btn" id="btnPause">暂停</button>
-        <button class="btn on" id="btnGrid">网格</button>
-        <button class="btn on" id="btnSound">音效</button>
-        <button class="btn" id="btnSet">设置</button>
-        <button class="btn" id="btnAch">成就</button>
-        <button class="btn" id="btnRestart">重开</button>
-        <button class="btn" id="btnCap" title="观战：隐藏所有界面，只留战场（H）">观战</button>
+        <button class="btn sec on" id="btnGrid">网格</button>
+        <button class="btn sec on" id="btnSound">音效</button>
+        <button class="btn sec" id="btnSet">设置</button>
+        <button class="btn sec" id="btnAch">成就</button>
+        <button class="btn sec" id="btnHall" title="十大元帅排行榜">十大元帅</button>
+        <button class="btn sec" id="btnSlot" title="命名存档：输入名号保存这一局，下次接着打">存档</button>
+        <button class="btn sec" id="btnRestart">重开</button>
+        <button class="btn sec" id="btnCap" title="观战：隐藏所有界面，只留战场（H）">观战</button>
+        <button class="btn" id="btnMore" title="更多功能">菜单</button>
       </div>
     </div>
     <div id="stage">
@@ -571,7 +593,8 @@ const ACHS = [
   { id:'builder',   name:'工事狂人', desc:'单局建成 25 座塔' },
   { id:'mut_win',   name:'险中求胜', desc:'在挑战规则下通关' },
   { id:'escort_ok', name:'护送专家', desc:'护送补给车安全抵达基地' },
-  { id:'evolve1',   name:'名匠',     desc:'首次把炮塔进化到四阶' }
+  { id:'evolve1',   name:'名匠',     desc:'首次把炮塔进化到四阶' },
+  { id:'rank1',     name:'十大元帅', desc:'登顶排行榜第一名' }
 ];
 let ACH = {};
 try { ACH = JSON.parse(localStorage.getItem('fr.ach.v1') || '{}') || {}; } catch (e) { ACH = {}; }
@@ -824,15 +847,18 @@ function newGame(mapKey, diffKey, modeKey) {
 }
 
 /* ---------- 本地存档（fr.save.v1） ---------- */
-function saveGame() {
-  if (!G.started || G.over) return;
+function snapData() {
   const data = {
     v: 2, map: G.map, diff: G.diff, mode: G.mode, mut: G.mut, timeLeft: G.timeLeft,
     wave: G.wave, money: G.money, lives: G.lives, score: G.score,
     kills: G.kills, built: G.built, stat: G.stat,
     towers: G.towers.map(t => ({ key: t.key, c: t.c, r: t.r, level: t.level, spent: t.spent, branch: t.branch || null }))
   };
-  try { localStorage.setItem('fr.save.v1', JSON.stringify(data)); } catch (e) {}
+  return data;
+}
+function saveGame() {
+  if (!G.started || G.over) return;
+  try { localStorage.setItem('fr.save.v1', JSON.stringify(snapData())); } catch (e) {}
 }
 function loadGame() {
   let raw;
@@ -840,6 +866,9 @@ function loadGame() {
   if (!raw) return false;
   let data;
   try { data = JSON.parse(raw); } catch (e) { return false; }
+  return loadData(data);
+}
+function loadData(data) {
   blocked.fill(0);
   const keepGrid = G ? G.showGrid : true;
   const keepSound = G ? G.sound : true;
@@ -876,6 +905,35 @@ function loadGame() {
   return true;
 }
 function clearSave() { try { localStorage.removeItem('fr.save.v1'); } catch (e) {} }
+
+/* ---------- 命名存档（fr.slots.v1）：只在玩家输入名号时保存 ---------- */
+const SLOT_KEY = 'fr.slots.v1', SLOT_MAX = 8;
+function slotAll() {
+  try { const a = JSON.parse(localStorage.getItem(SLOT_KEY) || '[]'); return Array.isArray(a) ? a : []; } catch (e) { return []; }
+}
+function slotWrite(a) { try { localStorage.setItem(SLOT_KEY, JSON.stringify(a.slice(0, SLOT_MAX))); } catch (e) {} }
+function slotSave(rawName) {
+  const name = (rawName || '').trim().slice(0, 8);
+  if (!name) { toast('没输入名号，不保存'); return null; }
+  if (!G.started) { toast('还没开局'); return null; }
+  if (G.over) { toast('这一局已经结束，存不了'); return null; }
+  const all = slotAll();
+  const rec = { name, ts: Date.now(), data: snapData() };
+  const i = all.findIndex(x => x.name === name);
+  if (i >= 0) all[i] = rec; else all.unshift(rec);
+  slotWrite(all);
+  toast('已存档「' + name + '」');
+  return rec;
+}
+function slotLoad(i) {
+  const all = slotAll(), rec = all[i];
+  if (!rec) return false;
+  overlay.style.display = 'none';
+  if (!loadData(rec.data)) { toast('存档已损坏'); return false; }
+  updateHudPrep(); ac(); musicStart();
+  toast('已载入「' + rec.name + '」第 ' + (G.wave || 0) + ' 波');
+  return true;
+}
 
 /* =========================================================
    寻路：Dijkstra（4 邻接），塔占格不可通行
@@ -3502,7 +3560,7 @@ function refreshTowerActions() {
   const dim = canEvo ? !affordEvo : (maxLv || !afford);
   const evoLabel = canEvo ? (affordEvo ? '可进化' : '资金不足') : '已满级';
   box.innerHTML =
-    '<button class="tact sell" id="actSell">出售<span class="v">$' + Math.floor(t.spent * .7) + '</span></button>' +
+    '<button class="tact sell" id="actSell">出售<span class="v">$' + Math.floor(t.spent * .7) + ' · 70%</span></button>' +
     '<button class="tact' + (dim ? ' poor' : '') + (canEvo && affordEvo ? ' evo' : '') + '" id="actUp"' +
       (evoOff ? ' disabled aria-disabled="true"' : '') + '>' +
       (maxLv ? evoLabel : '升级') +
@@ -3584,6 +3642,22 @@ function hallRank(a, b) {
 }
 function hallSorted() { return hallAll().slice().sort(hallRank); }
 function hallEsc(t) { return String(t).replace(/[<>&"]/g, c => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;', '"': '&quot;' }[c])); }
+/* 榜单称号：和成就联动，写进记录一起排 */
+function hallTags(r, rank) {
+  const t = [];
+  if (rank === 1) t.push(['元帅', 'marshal']);
+  if (r.win && !(r.leaks | 0)) t.push(['滴水不漏', 'clean']);
+  if (r.win && (r.ms | 0) > 0 && (r.ms | 0) < 480000) t.push(['速通', 'fast']);
+  if (r.win && r.diff === 'hard') t.push(['硬核', 'hard']);
+  if (r.mode === 'endless' && (r.wave | 0) >= 50) t.push(['无尽老将', 'endless']);
+  if (r.win && (r.lives | 0) >= 25) t.push(['满血', 'full']);
+  return t;
+}
+function hallTagHTML(r, rank) {
+  const t = hallTags(r, rank);
+  if (!t.length) return '';
+  return t.map(([n, c]) => '<i class="htag ' + c + '">' + n + '</i>').join('');
+}
 function hallTime(ms) {
   const s = Math.max(0, Math.round((ms || 0) / 1000));
   const m = Math.floor(s / 60);
@@ -3601,7 +3675,9 @@ function hallSubmit(rawName, rec) {
   while (all.length > HALL_MAX) all.pop();
   hallWrite(all);
   const idx = all.findIndex(r => r.name === name);
-  return { name, rank: idx < 0 ? 0 : idx + 1 };
+  const rank = idx < 0 ? 0 : idx + 1;
+  if (rank === 1) unlockAch('rank1');
+  return { name, rank };
 }
 /* 结束时抓一张战场终局图（纯 canvas，不含 DOM 界面） */
 function hallShot() {
@@ -3612,17 +3688,22 @@ function hallShot() {
     return c.toDataURL('image/jpeg', .62);
   } catch (e) { return ''; }
 }
+/* ---- 管理员（导出 / 导入 / 清空 只对管理员开放） ---- */
+const ADMIN_ACC = 'admin', ADMIN_PWD = 'fr2026';
+function adminOK() { try { return sessionStorage.getItem('fr.admin.v1') === '1'; } catch (e) { return false; } }
+
 function hallRec(win) {
   return { score: Math.round(G.score), ms: Math.round((G.playT || 0) * 1000), lives: G.lives,
     money: Math.round(G.money), wave: G.wave, map: G.map, diff: G.diff, mode: G.mode,
-    mut: G.mut || 'none', win: !!win, date: Date.now(), shot: G._shot || '' };
+    mut: G.mut || 'none', win: !!win, kills: G.kills || 0,
+    leaks: (G.stat && G.stat.leaks) || 0, date: Date.now(), shot: G._shot || '' };
 }
 function hallRows(top, clickable) {
   const medal = ['①', '②', '③'];
   return '<div class="halltable hallwrap">' + top.map((r, i) =>
     '<div class="hallrow' + (i < 3 ? ' r' + (i + 1) : '') + '" data-i="' + i + '"' + (clickable && r.shot ? '' : ' style="cursor:default"') + '>' +
       '<b class="rk">' + (medal[i] || (i + 1)) + '</b>' +
-      '<span class="nm">' + hallEsc(r.name) + (r.win ? ' <em style="font-style:normal;color:#8ad86f;font-size:10px">通关</em>' : '') + '</span>' +
+      '<span class="nm">' + hallEsc(r.name) + (r.win ? ' <em style="font-style:normal;color:#8ad86f;font-size:10px">通关</em>' : '') + hallTagHTML(r, i + 1) + '</span>' +
       '<span class="sc">' + r.score + '</span>' +
       '<span class="ex">' + (MAPS[r.map] ? MAPS[r.map].name : '-') + ' · ' + (DIFFS[r.diff] ? DIFFS[r.diff].name : '-') + ' · '
         + '第 ' + (r.wave || 0) + ' 波 · 用时 ' + hallTime(r.ms) + ' · ❤' + (r.lives | 0) + ' · $' + (r.money | 0) + '</span>' +
@@ -3717,9 +3798,12 @@ function showOverlay(kind) {
         (hasSave ? '<button class="big" id="ovGo">继续第 ' + saved.wave + ' 波</button>' : '') +
         '<button class="' + (hasSave ? 'btn' : 'big') + '" id="ovStart">' + (hasSave ? '按上方设置开新局' : '开始布防') + '</button>' +
         '<button class="btn" id="ovHallHome">十大元帅</button>' +
+        (slotAll().length ? '<button class="btn" id="ovSlots">存档 ' + slotAll().length + '</button>' : '') +
       '</div>';
     const hh = document.getElementById('ovHallHome');
     if (hh) hh.onclick = () => showOverlay('hall');
+    const os = document.getElementById('ovSlots');
+    if (os) os.onclick = () => showOverlay('slots');
     ovcard.querySelectorAll('[data-act]').forEach(b => {
       b.onclick = () => {
         const act = b.dataset.act, k = b.dataset.k;
@@ -3833,11 +3917,15 @@ function showOverlay(kind) {
       '<h1>档案库 <span>全部底档</span></h1>' +
       '<p>共 <b>' + all.length + '</b> 条。榜单只公布前十，这里留全部记录（最多 ' + HALL_MAX + ' 条，超出自动淘汰最差的）。</p>' +
       (all.length ? hallRows(all, true) : '<p style="color:#8b95a3">空。</p>') +
-      '<div class="hallsave" style="margin-top:12px"><b style="color:#ffd166;font-size:13px">导出 / 导入</b>' +
+      (adminOK()
+      ? '<div class="hallsave" style="margin-top:12px"><b style="color:#ffd166;font-size:13px">管理员 · 导出 / 导入</b>' +
       '<textarea id="archTxt" style="width:100%;height:64px;margin-top:8px;font-size:11px;padding:8px;border-radius:9px;color:#cfdae6;background:#141a20;border:1px solid #5d6875;resize:vertical" placeholder="导出的 JSON 会粘贴到这里；换机器时粘回去点「导入」"></textarea>' +
       '<div class="row" style="margin-top:8px"><button class="btn" id="archExport">复制导出</button>' +
       '<button class="btn" id="archImport">导入</button><button class="btn" id="archClear">清空</button></div>' +
-      '<p class="hallnote">导出内容是文字记录，不含终局图（图太大，只留在本机）。</p></div>' +
+      '<p class="hallnote">导出内容是文字记录，不含终局图（图太大，只留在本机）。</p></div>'
+      : '<div class="hallsave" style="margin-top:12px"><b style="color:#8b95a3;font-size:12px">数据管理</b>' +
+        '<p class="hallnote" style="margin:6px 0 0">导出 / 导入 / 清空仅对管理员开放。</p>' +
+        '<div class="row" style="margin-top:8px"><button class="btn" id="archAdmin">管理员登录</button></div></div>') +
       '<div class="go"><button class="big" id="archBack">返回榜单</button></div>';
     ovcard.querySelectorAll('.hallrow').forEach(el => {
       const r = all[+el.dataset.i];
@@ -3845,6 +3933,9 @@ function showOverlay(kind) {
       el.onclick = () => showHallShot(r);
     });
     document.getElementById('archBack').onclick = () => showOverlay('hall');
+    const admBtn = document.getElementById('archAdmin');
+    if (admBtn) admBtn.onclick = () => showOverlay('admin');
+    if (document.getElementById('archExport')) {
     document.getElementById('archExport').onclick = async () => {
       const data = JSON.stringify(all.map(r => Object.assign({}, r, { shot: '' })));
       const t = document.getElementById('archTxt'); t.value = data;
@@ -3863,6 +3954,95 @@ function showOverlay(kind) {
     document.getElementById('archClear').onclick = () => {
       confirmBox('清空档案库', '榜单记录与终局图会被全部删除，无法恢复。', '清空', () => { hallWrite([]); showOverlay('archive'); });
     };
+    }
+    overlayX(() => { overlay.style.display = 'none'; });
+  } else if (kind === 'menu') {
+    const items = [
+      ['btnGrid', '网格', '显示 / 隐藏格子'],
+      ['btnSound', '音效', '开关音效'],
+      ['btnSet', '设置', '音乐、音量、特效'],
+      ['btnAch', '成就', '看已解锁的成就'],
+      ['btnHall', '十大元帅', '排行榜与终局战场'],
+      ['btnSlot', '存档', '命名存档 / 载入'],
+      ['btnRestart', '重开', '重开这一局'],
+      ['btnCap', '观战', '隐藏界面只看战场']
+    ];
+    ovcard.innerHTML =
+      '<h1>菜单</h1>' +
+      '<div class="menugrid">' + items.map(([id, n, d], i) =>
+        '<button class="pbtn" data-m="' + i + '">' + n + '<i>' + d + '</i></button>').join('') + '</div>' +
+      '<div class="go"><button class="big" id="menuBack">继续游戏</button></div>';
+    document.getElementById('menuBack').onclick = () => { overlay.style.display = 'none'; };
+    ovcard.querySelectorAll('[data-m]').forEach(b => {
+      b.onclick = () => {
+        const id = items[+b.dataset.m][0];
+        overlay.style.display = 'none';
+        const el = document.getElementById(id);
+        if (el) el.click();
+      };
+    });
+    overlayX(() => { overlay.style.display = 'none'; });
+  } else if (kind === 'slots') {
+    const all = slotAll();
+    const cur = (G.started && !G.over)
+      ? ('当前进度：' + (MAPS[G.map] ? MAPS[G.map].name : '-') + ' · ' + (DIFFS[G.diff] ? DIFFS[G.diff].name : '-')
+         + ' · 第 ' + (G.wave || 0) + ' 波 · $' + Math.round(G.money))
+      : '当前没有进行中的对局。';
+    const rows = all.length ? all.map((x, i) => {
+      const d = x.data || {};
+      return '<div class="slotrow"><div class="sinfo"><b>' + hallEsc(x.name) + '</b>' +
+        '<span>' + (MAPS[d.map] ? MAPS[d.map].name : '-') + ' · ' + (DIFFS[d.diff] ? DIFFS[d.diff].name : '-')
+        + ' · 第 ' + (d.wave || 0) + ' 波 · ' + (d.score | 0) + ' 分</span></div>' +
+        '<button class="btn sm" data-load="' + i + '">载入</button>' +
+        '<button class="btn sm" data-del="' + i + '">删</button></div>';
+    }).join('') : '<p style="color:#8b95a3">还没有存档。打一局，输入名号存起来。</p>';
+    ovcard.innerHTML =
+      '<h1>存档 <span>命名存档</span></h1>' +
+      '<p>输入名号保存这一局；下次点顶栏「存档」载入继续。不输入名号就不会保存。</p>' +
+      '<div class="hallsave"><b style="color:#ffd166;font-size:13px">保存本局</b>' +
+      '<div class="row" style="margin-top:8px"><input id="slotName" maxlength="8" placeholder="名号（8 字以内）" autocomplete="off">' +
+      '<button class="btn" id="slotSave">保存</button></div>' +
+      '<p class="hallnote">' + cur + '</p></div>' +
+      '<div class="halltable" style="margin-top:10px">' + rows + '</div>' +
+      '<div class="go"><button class="big" id="slotBack">返回</button></div>';
+    document.getElementById('slotBack').onclick = () => { overlay.style.display = 'none'; };
+    document.getElementById('slotSave').onclick = () => {
+      const v = document.getElementById('slotName').value;
+      if (slotSave(v)) showOverlay('slots');
+    };
+    document.getElementById('slotName').addEventListener('keydown', e => {
+      if (e.key === 'Enter') document.getElementById('slotSave').click();
+    });
+    ovcard.querySelectorAll('[data-load]').forEach(b => {
+      b.onclick = () => { if (!slotLoad(+b.dataset.load)) showOverlay('slots'); };
+    });
+    ovcard.querySelectorAll('[data-del]').forEach(b => {
+      b.onclick = () => {
+        const i = +b.dataset.del, a = slotAll().filter((_, k) => k !== i);
+        slotWrite(a); toast('已删除存档'); showOverlay('slots');
+      };
+    });
+    overlayX(() => { overlay.style.display = 'none'; });
+  } else if (kind === 'admin') {
+    ovcard.innerHTML =
+      '<h1>管理员 <span>数据管理</span></h1>' +
+      '<p style="color:#8b95a3">导出 / 导入 / 清空榜单需要管理员账号。玩家不需要登录，榜单照常可看。</p>' +
+      '<div class="hallsave"><div class="row" style="flex-direction:column;align-items:stretch;gap:8px">' +
+      '<input id="admAcc" maxlength="20" placeholder="账号" autocomplete="off">' +
+      '<input id="admPwd" maxlength="20" type="password" placeholder="密码" autocomplete="off">' +
+      '<div class="row"><button class="btn" id="admIn">进入</button><button class="btn" id="admBack">返回</button></div>' +
+      '</div></div>';
+    const go = () => {
+      const a = (document.getElementById('admAcc').value || '').trim();
+      const p = (document.getElementById('admPwd').value || '').trim();
+      if (a === ADMIN_ACC && p === ADMIN_PWD) {
+        try { sessionStorage.setItem('fr.admin.v1', '1'); } catch (e) {}
+        toast('管理员已登录'); sfx('achv'); showOverlay('archive');
+      } else { toast('账号或密码不对'); sfx('click'); }
+    };
+    document.getElementById('admIn').onclick = go;
+    document.getElementById('admPwd').addEventListener('keydown', e => { if (e.key === 'Enter') go(); });
+    document.getElementById('admBack').onclick = () => showOverlay('archive');
     overlayX(() => { overlay.style.display = 'none'; });
   } else if (kind === 'set') {
     ovcard.innerHTML =
@@ -4152,9 +4332,9 @@ document.getElementById('btnPause').addEventListener('click', e => {
   syncPauseTag();
 });
 document.getElementById('btnSpeed').addEventListener('click', e => {
-  G.speed = G.speed === 1 ? 2 : 1;
+  G.speed = G.speed === 1 ? 2 : (G.speed === 2 ? 3 : 1);
   e.target.textContent = G.speed + '×';
-  e.target.classList.toggle('on', G.speed === 2);
+  e.target.classList.toggle('on', G.speed > 1);
 });
 document.getElementById('btnGrid').addEventListener('click', e => {
   G.showGrid = !G.showGrid;
@@ -4171,6 +4351,9 @@ document.getElementById('btnSet').addEventListener('click', () => {
   G._pausedBefore = G.paused; G.paused = true;
   showOverlay('set');
 });
+document.getElementById('btnMore').addEventListener('click', () => showOverlay('menu'));
+document.getElementById('btnSlot').addEventListener('click', () => showOverlay('slots'));
+document.getElementById('btnHall').addEventListener('click', () => { hallWireSave(); showOverlay('hall'); });
 document.getElementById('btnAch').addEventListener('click', () => {
   G._pausedBefore = G.paused; G.paused = true;
   showOverlay('achs');
@@ -4288,7 +4471,8 @@ function sfx(kind, size) {
     missile: .07, hit: .05, whistle: .2, mortarHit: .06,
     emp: .2, shieldHit: .09, shieldBreak: .05, heal: .25, achv: 1, bossDie: 1,
     pause: .12, resume: .12 }[kind] || 0;
-  if (lastPlay[kind] && now - lastPlay[kind] < minGap) return;
+  const gapK = 1 / Math.sqrt(Math.max(1, G.speed || 1));
+  if (lastPlay[kind] && now - lastPlay[kind] < minGap * gapK) return;
   lastPlay[kind] = now;
   const t = now;
   const rnd = (lo, hi) => lo + Math.random() * (hi - lo);   // 同一音效不机械重复
@@ -4461,7 +4645,21 @@ function applyCfg() {
 /* =========================================================
    背景音乐（WebAudio 程序化生成，无外部音频文件）
    ========================================================= */
-const MUS_BPM = 72, MUS_STEP = 60 / MUS_BPM / 2;   // 八分音符
+/* 每张地图一套调式；Boss 波切紧张版（更快 + 行军鼓） */
+const MUSSETS = {
+  grasslands: { bpm:70, bass:[55,55,65.4,73.4,55,55,49,73.4], chord:[220,261.6,329.6], lead:[440,523.3,659.3,784] },
+  crossroads: { bpm:76, bass:[73.4,73.4,87.3,98,73.4,73.4,65.4,98], chord:[293.7,349.2,440], lead:[587.3,698.5,880,1046.5] },
+  drylands:   { bpm:80, bass:[82.4,87.3,98,110,82.4,98,73.4,110], chord:[329.6,392,493.9], lead:[659.3,784,987.8,1174.7] },
+  skyway:     { bpm:84, bass:[49,55,61.7,55,49,65.4,55,61.7], chord:[196,246.9,293.7], lead:[392,493.9,587.3,784] }
+};
+let musMap = 'grasslands', musBoss = false;
+function musSet() { return MUSSETS[musMap] || MUSSETS.grasslands; }
+function musStepDur() { const b = musSet().bpm; return 60 / (musBoss ? b * 1.3 : b) / 2; }
+function musicSync() {
+  if (typeof G === 'undefined' || !G || !G.map) return;
+  musMap = MUSSETS[G.map] ? G.map : 'grasslands';
+  musBoss = !!(G.started && !G.over && G.phase === 'wave' && G.wave > 0 && G.wave % 10 === 0);
+}
 function mTone(t, f, dur, vol, type, f2) {
   if (!actx || !musicGain) return;
   const o = actx.createOscillator(), g = actx.createGain();
@@ -4485,21 +4683,21 @@ function mNoise(t, dur, vol, freq, type) {
   src.connect(f); f.connect(g); g.connect(musicGain);
   src.start(t); src.stop(t + dur + 0.05);
 }
-const MUS_BASS = [55, 55, 65.4, 73.4, 55, 55, 49, 73.4];   // A A C D A A G D
-const MUS_CHORD = [220, 261.6, 329.6];
 function musicScheduleStep(i, t) {
-  const bar = Math.floor(i / 8), s = i % 8;
-  if (s === 0 || s === 6) { mTone(t, 92, .22, .18, 'sine', 38); }              // 低鼓
-  if (s === 4) mNoise(t, .16, .055, 1800, 'bandpass');                          // 军鼓
-  if (s % 2 === 1) mNoise(t, .045, .022, 6200, 'highpass');                     // 踩镲
-  if (s === 0) mTone(t, MUS_BASS[bar % 8], MUS_STEP * 3.2, .10, 'sawtooth');
-  if (s === 3 && bar % 2 === 1) mTone(t, MUS_BASS[bar % 8] * 2, .5, .05, 'square');
+  const st = musSet(), bar = Math.floor(i / 8), s = i % 8, sd = musStepDur();
+  if (s === 0 || s === 6) { mTone(t, musBoss ? 84 : 92, .22, musBoss ? .21 : .18, 'sine', 36); }  // 低鼓
+  if (s === 4) mNoise(t, .16, musBoss ? .07 : .055, 1800, 'bandpass');                           // 军鼓
+  if (s % 2 === 1) mNoise(t, .045, musBoss ? .028 : .022, 6200, 'highpass');                     // 踩镲
+  if (musBoss && s === 2) mTone(t, 68, .16, .12, 'sine', 30);                                     // 行军鼓
+  if (s === 0) mTone(t, st.bass[bar % 8], sd * 3.2, .10, 'sawtooth');
+  if (s === 3 && bar % 2 === 1) mTone(t, st.bass[bar % 8] * 2, .5, .05, 'square');
+  if (musBoss && s === 6 && bar % 2 === 0) mTone(t, st.bass[bar % 8] * 1.5, sd * 2.4, .06, 'square');
   if (s === 0 && bar % 4 === 0) {
-    for (const f of MUS_CHORD) mTone(t, f, MUS_STEP * 14, .022, 'triangle');
-    mTone(t, MUS_CHORD[0] / 2, MUS_STEP * 15, .03, 'sine');
+    for (const f of st.chord) mTone(t, f, sd * 14, .022, 'triangle');
+    mTone(t, st.chord[0] / 2, sd * 15, .03, 'sine');
   }
   if ((s === 2 || s === 6) && Math.random() < .28) {
-    const notes = [440, 523.3, 659.3, 784];
+    const notes = st.lead;
     mTone(t, notes[Math.floor(Math.random() * notes.length)], .55, .03, 'sine');
   }
 }
@@ -4511,9 +4709,10 @@ function musicStart() {
   musicTimer = setInterval(() => {
     if (!actx) return;
     if (!CFG.music || !G.sound) { musicNextT = Math.max(musicNextT, actx.currentTime + .1); return; }
+    musicSync();
     while (musicNextT < actx.currentTime + 0.4) {
       musicScheduleStep(musicStep, musicNextT);
-      musicNextT += MUS_STEP; musicStep++;
+      musicNextT += musStepDur(); musicStep++;
     }
   }, 120);
 }
