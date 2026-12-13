@@ -376,6 +376,13 @@
   .switch{cursor:pointer;border:1px solid #5d6875;background:#2b323b;color:#9fb0c0;border-radius:6px;
     font:inherit;font-size:11.5px;padding:5px 13px;}
   .switch.on{border-color:#ff8a2b;color:#ffd0a0;background:linear-gradient(180deg,#4a3220,#2c1f14);}
+  .switch.on::after{content:' ✓';font-weight:800;color:#ffb873;}
+  /* 开关类按钮的当前状态标签（顶栏「网格 / 音效」等） */
+  .stchip{display:inline-block;margin-left:6px;font-style:normal;font-size:9.5px;font-weight:800;
+    line-height:13px;padding:0 4px;border-radius:4px;letter-spacing:0;vertical-align:1px;}
+  .stchip.on{background:#ff8a2b;color:#2a1604;box-shadow:0 0 8px rgba(255,138,43,.45);}
+  .stchip.off{background:rgba(255,255,255,.07);color:#7f8b99;border:1px solid rgba(255,255,255,.14);}
+  .btn.isoff{color:#8e9aa8;background:linear-gradient(180deg,#343b45,#252b33);border-color:#454f5b;}
   @media (max-width:760px){
     #bottom{flex-direction:column;}
     #panel{width:100%;}
@@ -488,8 +495,8 @@
         <button class="btn" id="btnNext">出兵 ▶</button>
         <button class="btn" id="btnSpeed">1×</button>
         <button class="btn" id="btnPause">暂停</button>
-        <button class="btn sec on" id="btnGrid">网格</button>
-        <button class="btn sec on" id="btnSound">音效</button>
+        <button class="btn sec on" id="btnGrid">网格<i class="stchip on">开</i></button>
+        <button class="btn sec on" id="btnSound">音效<i class="stchip on">开</i></button>
         <button class="btn sec" id="btnSet">设置</button>
         <button class="btn sec" id="btnAch">成就</button>
         <button class="btn sec" id="btnHall" title="PK 榜：全服战绩排行">PK榜</button>
@@ -867,7 +874,7 @@ function newGame(mapKey, diffKey, modeKey) {
   if (bp) { bp.textContent = '暂停'; bp.classList.remove('on'); }
   const bs = document.getElementById('btnSpeed');
   if (bs) { bs.textContent = '1×'; bs.classList.remove('on'); }
-  rebuildHud();
+  rebuildHud(); syncToggles();
   renderPanel();
   showOverlay('start');
 }
@@ -928,7 +935,7 @@ function loadData(data) {
     G.towers.push(nt);
     blocked[idx(t.c, t.r)] = 1;
   }
-  rebuildHud(); renderPanel();
+  rebuildHud(); renderPanel(); syncToggles();
   return true;
 }
 function clearSave() { try { localStorage.removeItem('fr.save.v1'); } catch (e) {} }
@@ -4321,8 +4328,8 @@ function showOverlay(kind) {
     overlayX(() => { overlay.style.display = 'none'; });
   } else if (kind === 'menu') {
     const items = [
-      ['btnGrid', '网格', '显示 / 隐藏格子'],
-      ['btnSound', '音效', '开关音效'],
+      ['btnGrid', '网格', '当前 ' + (G.showGrid ? '开' : '关') + ' · 点一下切换'],
+      ['btnSound', '音效', '当前 ' + (G.sound ? '开' : '关') + ' · 点一下切换'],
       ['btnSet', '设置', '音乐、音量、特效'],
       ['btnAch', '成就', '看已解锁的成就'],
       ['btnHall', 'PK榜', '全服战绩排行'],
@@ -5006,13 +5013,25 @@ document.getElementById('btnSpeed').addEventListener('click', e => {
   e.target.textContent = G.speed + '×';
   e.target.classList.toggle('on', G.speed > 1);
 });
-document.getElementById('btnGrid').addEventListener('click', e => {
+function syncToggles() {
+  paintToggle('btnGrid', '网格', !!G.showGrid);
+  paintToggle('btnSound', '音效', !!G.sound);
+}
+function paintToggle(id, name, on) {
+  const b = document.getElementById(id);
+  if (!b) return;
+  b.innerHTML = name + '<i class="stchip ' + (on ? 'on' : 'off') + '">' + (on ? '开' : '关') + '</i>';
+  b.classList.toggle('on', !!on);
+  b.classList.toggle('isoff', !on);
+  b.setAttribute('aria-pressed', on ? 'true' : 'false');
+}
+document.getElementById('btnGrid').addEventListener('click', () => {
   G.showGrid = !G.showGrid;
-  e.target.classList.toggle('on', G.showGrid);
+  paintToggle('btnGrid', '网格', G.showGrid);
 });
-document.getElementById('btnSound').addEventListener('click', e => {
+document.getElementById('btnSound').addEventListener('click', () => {
   G.sound = !G.sound;
-  e.target.classList.toggle('on', G.sound);
+  paintToggle('btnSound', '音效', G.sound);
   if (G.sound) { ac(); musicStart(); musicSetVolume(); }
   else if (musicGain && actx) musicGain.gain.setTargetAtTime(0, actx.currentTime, .2);
   rotorAirN = -1;                       // 强制下一帧重算螺旋桨噪底音量（静音时归零）
