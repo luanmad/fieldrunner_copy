@@ -242,6 +242,9 @@
   .htag.dia{background:rgba(120,210,255,.18);color:#a6e2ff;border-color:rgba(120,210,255,.45);}
   .htag.plat{background:rgba(140,230,200,.15);color:#9fe8cf;border-color:rgba(140,230,200,.38);}
   .hide{display:none!important}
+  .acmsg{margin:8px 0 0;font-size:12.5px;line-height:1.5;color:#ff9b8a;min-height:0}
+  .acmsg.ok{color:#8ad86f}
+  .acmsg:empty{display:none}
   .accttabs{display:flex;gap:6px;margin:10px 0 4px}
   .accttabs button{flex:1;font-size:13px;padding:7px 4px}
   .accttabs button.on{background:linear-gradient(180deg,#ffb862,#ee7c1d);color:#2c1a05;border-color:#ffc98e;font-weight:700}
@@ -326,7 +329,7 @@
   body.cap #overTag,body.cap #toast,body.cap #pauseTag,body.cap #confirmMask{display:none!important;}
   body.cap{cursor:default;}
 
-  #toast{position:absolute;left:50%;bottom:18px;transform:translateX(-50%);
+  #toast{position:absolute;left:50%;bottom:18px;transform:translateX(-50%);z-index:200;
     background:rgba(17,22,28,.96);border:1px solid #6d4a2b;color:#ffbe83;
     font-size:13px;line-height:1.35;padding:9px 16px;border-radius:14px;opacity:0;transition:.25s;pointer-events:none;
     box-shadow:0 8px 20px rgba(0,0,0,.5);max-width:min(74%,400px);white-space:normal;text-align:center;
@@ -4517,6 +4520,12 @@ function showOverlay(kind) {
     });
   } else if (kind === 'acct') {
     const on = acctOn(), online = !!apiBase();
+    const acTry = fn => { Promise.resolve().then(fn).catch(e => acSay('连不上服务器：' + (e && e.message ? e.message : e) + '。检查设置里的榜单地址')); };
+    const acSay = (txt, ok) => {
+      const el = document.getElementById('acMsg');
+      if (el) { el.textContent = txt; el.className = 'acmsg' + (ok ? ' ok' : ''); }
+      toast(txt);
+    };
     const loadCap = img => {
       if (!img) return;
       apiJson('/api/auth/captcha').then(j => {
@@ -4564,12 +4573,12 @@ function showOverlay(kind) {
         const cur = document.getElementById('acPwdCur').value || '';
         const n1 = document.getElementById('acPwdNew').value || '';
         const n2 = document.getElementById('acPwdNew2').value || '';
-        if (!cur) return toast('先填当前密码');
-        if (n1.length < 8) return toast('新密码至少 8 位');
-        if (n1 !== n2) return toast('两次新密码不一致');
+        if (!cur) return acSay('先填当前密码');
+        if (n1.length < 8) return acSay('新密码至少 8 位');
+        if (n1 !== n2) return acSay('两次新密码不一致');
         const j = await acctApi('/api/auth/change-password', { method: 'POST', body: JSON.stringify({ current: cur, pwd: n1 }) });
-        if (j && j.ok) { acctSet(j); toast('密码已更新'); showOverlay('acct'); }
-        else toast((j && j.error) || '改密码失败');
+        if (j && j.ok) { acctSet(j); acSay('密码已更新'); showOverlay('acct'); }
+        else acSay((j && j.error) || '改密码失败');
       };
       document.getElementById('acSave').onclick = async () => {
         const profile = {
@@ -4580,13 +4589,13 @@ function showOverlay(kind) {
           sign: (document.getElementById('acSign').value || '').trim()
         };
         const j = await acctApi('/api/auth/profile', { method: 'POST', body: JSON.stringify({ profile }) });
-        if (j && j.ok) { ACCT.profile = j.profile || profile; acctPersist(); toast('资料已保存'); showOverlay('acct'); }
-        else toast((j && j.error) || '保存失败');
+        if (j && j.ok) { ACCT.profile = j.profile || profile; acctPersist(); acSay('资料已保存'); showOverlay('acct'); }
+        else acSay((j && j.error) || '保存失败');
       };
       document.getElementById('acOut').onclick = () => {
         confirmBox('退出登录', '退出后存档只留在本机，接力档也要重新登录才能用。', '退出', async () => {
           try { await acctApi('/api/auth/logout', { method: 'POST' }); } catch (e) {}
-          acctOff(); toast('已退出登录'); showOverlay('start');
+          acctOff(); acSay('已退出登录'); showOverlay('start');
         });
       };
       document.getElementById('acBack').onclick = () => showOverlay('start');
@@ -4599,9 +4608,9 @@ function showOverlay(kind) {
           const j = await hallImportBest();
           if (j && j.ok) {
             hallFreshAt = Date.now(); await hallPull();
-            toast('已导入：' + (j.rank ? ('第 ' + j.rank + ' 名') : '记入成功'));
+            acSay('已导入：' + (j.rank ? ('第 ' + j.rank + ' 名') : '记入成功'));
             showOverlay('acct');
-          } else toast((j && j.error) || '导入失败');
+          } else acSay((j && j.error) || '导入失败');
         });
       };
       overlayX(() => { overlay.style.display = 'none'; });
@@ -4611,7 +4620,7 @@ function showOverlay(kind) {
     /* 未登录：登录 / 注册 / 找回 */
     ovcard.innerHTML =
       '<h1>账号 <span>登录 / 注册</span></h1>' +
-      '<p class="hint">有了账号，存档能同步到云端、成绩自动进 PK 榜、存档还能公开成接力档。</p>' +
+      '<p class="hint">有了账号，存档能同步到云端、成绩自动进 PK 榜、存档还能公开成接力档。<br>当前服务器：' + hallEsc(apiBase()) + '</p>' +
       '<div class="accttabs"><button class="btn on" data-tab="login">登录</button>' +
       '<button class="btn" data-tab="reg">注册</button><button class="btn" data-tab="forgot">找回密码</button></div>' +
 
@@ -4620,7 +4629,8 @@ function showOverlay(kind) {
       '<input id="lgAcc" maxlength="64" placeholder="邮箱 或 名号" autocomplete="off">' +
       '<input id="lgPwd" type="password" maxlength="64" placeholder="密码" autocomplete="off">' +
       '<div class="capwrap"><input id="lgCap" maxlength="4" placeholder="图形码" style="flex:1" autocomplete="off"><img class="capimg" id="capL" alt="验证码"></div>' +
-      '<div class="row"><button class="btn" id="lgGo">登录</button></div></div></div>' +
+      '<div class="row"><button class="btn" id="lgGo">登录</button></div>' +
+      '<div class="acmsg" id="acMsg"></div></div></div>' +
 
       '<div id="acPReg" class="hallsave hide" style="margin-top:8px">' +
       '<div class="row" style="flex-direction:column;align-items:stretch;gap:8px">' +
@@ -4630,7 +4640,8 @@ function showOverlay(kind) {
       '<input id="rgPwd2" type="password" maxlength="64" placeholder="再输一次密码" autocomplete="off">' +
       '<div class="capwrap"><input id="rgCap" maxlength="4" placeholder="图形码" style="flex:1" autocomplete="off"><img class="capimg" id="capR" alt="验证码"></div>' +
       '<div class="capwrap"><input id="rgCode" maxlength="6" placeholder="邮箱验证码" style="flex:1" autocomplete="off"><button class="btn" id="rgSend" style="flex:0 0 auto">发验证码</button></div>' +
-      '<div class="row"><button class="btn" id="rgGo">注册并登录</button></div></div>' +
+      '<div class="row"><button class="btn" id="rgGo">注册并登录</button></div>' +
+      '<div class="acmsg" id="acMsg"></div></div>' +
       '<p class="hallnote">没配发件箱时会直接把验证码填进来（本机自用阶段）。</p></div>' +
 
       '<div id="acPForgot" class="hallsave hide" style="margin-top:8px">' +
@@ -4639,7 +4650,8 @@ function showOverlay(kind) {
       '<div class="capwrap"><input id="fpCap" maxlength="4" placeholder="图形码" style="flex:1" autocomplete="off"><img class="capimg" id="capF" alt="验证码"></div>' +
       '<div class="capwrap"><input id="fpCode" maxlength="6" placeholder="邮箱验证码" style="flex:1" autocomplete="off"><button class="btn" id="fpSend" style="flex:0 0 auto">发验证码</button></div>' +
       '<input id="fpPwd" type="password" maxlength="64" placeholder="新密码（8 位以上，字母+数字）" autocomplete="off">' +
-      '<div class="row"><button class="btn" id="fpGo">重置并登录</button></div></div></div>' +
+      '<div class="row"><button class="btn" id="fpGo">重置并登录</button></div>' +
+      '<div class="acmsg" id="acMsg"></div></div></div>' +
 
       '<div class="go"><button class="big" id="acBack">返回</button></div>' +
       '<p class="hallnote">不注册也能玩：存档只在本机、成绩要在结算时留名才进 PK 榜。</p>';
@@ -4659,74 +4671,75 @@ function showOverlay(kind) {
 
     const tkStore = { register: '', reset: '' };
     const sendCode = async (scene, email, capImg, capInput, codeInput, btn) => {
-      if (!/^\S+@\S+\.\S+$/.test(email)) return toast('先填正确的邮箱');
+      if (!/^\S+@\S+\.\S+$/.test(email)) return acSay('先填正确的邮箱');
       btn.disabled = true; const old = btn.textContent; btn.textContent = '发送中…';
       try {
         const j = await apiJson('/api/auth/email-code', { method: 'POST', body: JSON.stringify({
           scene, email, captchaId: capImg.dataset.id, captchaCode: capInput.value }) });
         if (j && j.ok) {
           tkStore[scene] = j.ticket || '';
-          if (j.code) { codeInput.value = j.code; toast('本机模式：验证码 ' + j.code + '（已自动填入）'); }
-          else toast('验证码已发到邮箱，5 分钟内有效');
+          if (j.code) { codeInput.value = j.code; acSay('本机模式：验证码 ' + j.code + '（已自动填入）'); }
+          else acSay('验证码已发到邮箱，5 分钟内有效');
           loadCap(capImg);
-        } else { toast((j && j.error) || '发送失败'); loadCap(capImg); }
-      } catch (e) { toast('服务器没响应'); }
+        } else { acSay((j && j.error) || '发送失败'); loadCap(capImg); }
+      } catch (e) { acSay('服务器没响应'); }
       btn.disabled = false; btn.textContent = old;
     };
 
-    document.getElementById('lgGo').onclick = async () => {
+    document.getElementById('lgGo').onclick = () => acTry(async () => {
       const account = (document.getElementById('lgAcc').value || '').trim();
       const pwd = document.getElementById('lgPwd').value || '';
       const cap = document.getElementById('lgCap');
-      if (!account || !pwd) return toast('账号和密码都要填');
-      if (!cap.value) return toast('填一下图形码');
+      if (!account || !pwd) return acSay('账号和密码都要填');
+      if (!capL.dataset.id) return acSay('图形码没加载出来 —— 连不上 ' + apiBase() + '，先到设置里检查榜单地址');
+      if (!cap.value) return acSay('填一下图形码');
       const j = await apiJson('/api/auth/login', { method: 'POST', body: JSON.stringify({
         account, pwd, captchaId: capL.dataset.id, captchaCode: cap.value }) });
       if (j && j.ok) {
         acctSet(j);
-        if (j.user && j.user.mustChange) { toast('首次登录，先改掉初始密码'); showOverlay('acct'); return; }
-        toast('欢迎回来，' + acctNick()); showOverlay('acct');
-      } else { toast((j && j.error) || '登录失败'); loadCap(capL); cap.value = ''; }
-    };
+        if (j.user && j.user.mustChange) { acSay('首次登录，先改掉初始密码'); showOverlay('acct'); return; }
+        acSay('欢迎回来，' + acctNick()); showOverlay('acct');
+      } else { acSay((j && j.error) || '登录失败'); loadCap(capL); cap.value = ''; }
+    });
 
     document.getElementById('rgSend').onclick = () => sendCode('register',
       (document.getElementById('rgEmail').value || '').trim(), capR,
       document.getElementById('rgCap'), document.getElementById('rgCode'), document.getElementById('rgSend'));
 
-    document.getElementById('rgGo').onclick = async () => {
+    document.getElementById('rgGo').onclick = () => acTry(async () => {
       const email = (document.getElementById('rgEmail').value || '').trim();
       const name = (document.getElementById('rgName').value || '').trim();
       const pwd = document.getElementById('rgPwd').value || '';
       const pwd2 = document.getElementById('rgPwd2').value || '';
       const code = (document.getElementById('rgCode').value || '').trim();
-      if (!/^\S+@\S+\.\S+$/.test(email)) return toast('邮箱格式不对');
-      if (name.length < 2) return toast('名号至少 2 位');
-      if (pwd.length < 8) return toast('密码至少 8 位');
-      if (!/[A-Za-z]/.test(pwd) || !/[0-9]/.test(pwd)) return toast('密码要同时有字母和数字');
-      if (pwd !== pwd2) return toast('两次密码不一致');
-      if (!code) return toast('先取邮箱验证码');
+      if (!/^\S+@\S+\.\S+$/.test(email)) return acSay('邮箱格式不对');
+      if (name.length < 2) return acSay('名号至少 2 位');
+      if (pwd.length < 8) return acSay('密码至少 8 位');
+      if (!/[A-Za-z]/.test(pwd) || !/[0-9]/.test(pwd)) return acSay('密码要同时有字母和数字');
+      if (pwd !== pwd2) return acSay('两次密码不一致');
+      if (!code) return acSay('先取邮箱验证码');
       const j = await apiJson('/api/auth/register', { method: 'POST', body: JSON.stringify({
         email, name, pwd, code, ticket: tkStore.register,
         captchaId: capR.dataset.id, captchaCode: document.getElementById('rgCap').value }) });
-      if (j && j.ok) { acctSet(j); toast('注册成功，' + acctNick()); showOverlay('acct'); }
-      else { toast((j && j.error) || '注册失败'); loadCap(capR); }
-    };
+      if (j && j.ok) { acctSet(j); acSay('注册成功，' + acctNick()); showOverlay('acct'); }
+      else { acSay((j && j.error) || '注册失败'); loadCap(capR); }
+    });
 
     document.getElementById('fpSend').onclick = () => sendCode('reset',
       (document.getElementById('fpEmail').value || '').trim(), capF,
       document.getElementById('fpCap'), document.getElementById('fpCode'), document.getElementById('fpSend'));
 
-    document.getElementById('fpGo').onclick = async () => {
+    document.getElementById('fpGo').onclick = () => acTry(async () => {
       const email = (document.getElementById('fpEmail').value || '').trim();
       const code = (document.getElementById('fpCode').value || '').trim();
       const pwd = document.getElementById('fpPwd').value || '';
-      if (!/^\S+@\S+\.\S+$/.test(email)) return toast('邮箱格式不对');
-      if (!code) return toast('先取邮箱验证码');
-      if (pwd.length < 8) return toast('新密码至少 8 位');
+      if (!/^\S+@\S+\.\S+$/.test(email)) return acSay('邮箱格式不对');
+      if (!code) return acSay('先取邮箱验证码');
+      if (pwd.length < 8) return acSay('新密码至少 8 位');
       const j = await apiJson('/api/auth/password/reset', { method: 'POST', body: JSON.stringify({ email, code, pwd, ticket: tkStore.reset }) });
-      if (j && j.ok) { acctSet(j); toast('密码已重置，已自动登录'); showOverlay('acct'); }
-      else toast((j && j.error) || '重置失败');
-    };
+      if (j && j.ok) { acctSet(j); acSay('密码已重置，已自动登录'); showOverlay('acct'); }
+      else acSay((j && j.error) || '重置失败');
+    });
     overlayX(() => { overlay.style.display = 'none'; });
   } else if (kind === 'relay') {
     if (!apiBase()) {
