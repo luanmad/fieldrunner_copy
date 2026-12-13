@@ -1,0 +1,220 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>坚守阵地 · 管理后台</title>
+<style>
+  :root{--bg:#0e1216;--card:#1a212a;--line:#333d49;--txt:#e6eef7;--dim:#8b95a3;--gold:#ffd166;--orange:#ef7d1e}
+  *{box-sizing:border-box}
+  body{margin:0;background:radial-gradient(circle at 50% 0%,#1a2430,#0a0d11 60%);color:var(--txt);
+    font:14px/1.6 -apple-system,"PingFang SC","Microsoft YaHei",system-ui,sans-serif;min-height:100vh;padding:24px 16px 60px}
+  .wrap{max-width:1080px;margin:0 auto}
+  h1{font-size:22px;margin:0 0 4px;font-weight:800}
+  h1 span{color:var(--orange);font-size:13px;letter-spacing:2px;margin-left:8px}
+  .card{background:linear-gradient(180deg,#1c232c,#151b22);border:1px solid var(--line);
+    border-radius:14px;padding:18px;margin-top:16px;box-shadow:0 10px 30px rgba(0,0,0,.35)}
+  label{display:block;font-size:12px;color:var(--dim);margin:10px 0 5px}
+  input,textarea{width:100%;font:inherit;color:var(--txt);background:#10151a;border:1px solid #46505c;
+    border-radius:9px;padding:9px 11px;outline:none}
+  input:focus,textarea:focus{border-color:#ff9a44}
+  textarea{min-height:80px;font-size:12px;font-family:ui-monospace,Menlo,monospace}
+  .row{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-top:12px}
+  button{font:inherit;font-weight:700;cursor:pointer;border-radius:9px;padding:9px 16px;
+    color:#f2f8ff;background:linear-gradient(180deg,#4b545f,#2f363f);border:1px solid #606b78}
+  button:hover{filter:brightness(1.1)}
+  button.pri{color:#2c1a05;border-color:#ffc98e;background:linear-gradient(180deg,#ffb862,#ee7c1d)}
+  button.ghost{background:transparent;border-color:#46505c;color:var(--dim)}
+  table{width:100%;border-collapse:collapse;font-size:12.5px;margin-top:10px}
+  th,td{text-align:left;padding:7px 8px;border-bottom:1px solid #232b34;white-space:nowrap}
+  th{color:var(--dim);font-weight:600;font-size:11.5px}
+  tr:hover td{background:rgba(255,255,255,.03)}
+  .medal{color:var(--gold);font-weight:800}
+  .tag{font-size:10px;padding:1px 6px;border-radius:5px;background:rgba(255,255,255,.08);color:#cfdae6;margin-left:4px}
+  .msg{margin-top:10px;font-size:12.5px;min-height:18px}
+  .msg.ok{color:#8ad86f}.msg.err{color:#ff9b8a}
+  .hide{display:none!important}
+  .hint{color:var(--dim);font-size:12px}
+  .grid2{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+  @media(max-width:700px){.grid2{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>坚守阵地 · 管理后台 <span>ADMIN</span></h1>
+  <p class="hint">榜单数据存在服务器 SQLite 里，所有玩家看到的是同一份。密码错 5 次后必须用邮箱验证码登录。</p>
+
+  <!-- 登录 -->
+  <div class="card" id="loginCard">
+    <div id="pwdBox">
+      <label>管理员账号</label>
+      <input id="acc" value="admin" autocomplete="off">
+      <label>密码</label>
+      <input id="pwd" type="password" autocomplete="off">
+      <div class="row">
+        <button class="pri" id="btnLogin">登录</button>
+        <button class="ghost" id="btnForgot">忘记密码</button>
+      </div>
+    </div>
+    <div id="codeBox" class="hide">
+      <label>邮箱验证码</label>
+      <div class="row" style="margin-top:0">
+        <input id="code" placeholder="6 位数字" style="flex:1;min-width:140px" autocomplete="off">
+        <button id="btnSendCode">发送验证码</button>
+      </div>
+      <div class="row">
+        <button class="pri" id="btnCodeLogin">用验证码登录</button>
+        <button class="ghost" id="btnBackPwd">用密码登录</button>
+      </div>
+      <div id="resetBox" class="hide" style="margin-top:6px">
+        <label>新密码（找回密码时填）</label>
+        <input id="newPwd" type="password" autocomplete="off">
+        <div class="row"><button class="pri" id="btnReset">重置密码</button></div>
+      </div>
+    </div>
+    <div class="msg" id="msg1"></div>
+  </div>
+
+  <!-- 已登录 -->
+  <div id="panel" class="hide">
+    <div class="card">
+      <div class="row" style="margin-top:0">
+        <b>档案库</b>
+        <span class="hint" id="countTxt"></span>
+        <span style="flex:1"></span>
+        <button class="ghost" id="btnRefresh">刷新</button>
+        <button class="ghost" id="btnLogout">退出</button>
+      </div>
+      <div style="overflow:auto;max-height:56vh">
+        <table>
+          <thead><tr><th>#</th><th>名字</th><th>分数</th><th>通关</th><th>用时</th><th>生命</th><th>金钱</th><th>波次</th><th>地图/难度</th><th>日期</th></tr></thead>
+          <tbody id="tbody"></tbody>
+        </table>
+      </div>
+    </div>
+
+    <div class="card">
+      <b>导出 / 导入</b>
+      <div class="grid2">
+        <div>
+          <label>导出（全部记录，含终局图）</label>
+          <textarea id="expTxt" placeholder="点下面按钮生成 JSON"></textarea>
+          <div class="row"><button id="btnExport">生成并复制</button></div>
+        </div>
+        <div>
+          <label>导入（粘贴 JSON 后点导入，同名字取更优）</label>
+          <textarea id="impTxt" placeholder='[{"name":"某某","score":4820,...}]'></textarea>
+          <div class="row"><button class="pri" id="btnImport">导入</button><button class="ghost" id="btnClear">清空全部</button></div>
+        </div>
+      </div>
+      <div class="msg" id="msg2"></div>
+    </div>
+
+    <div class="card">
+      <b>修改密码</b>
+      <div class="grid2">
+        <div><label>当前密码</label><input id="oldPwd" type="password" autocomplete="off"></div>
+        <div><label>新密码（6 位以上）</label><input id="newPwd2" type="password" autocomplete="off"></div>
+      </div>
+      <div class="row"><button class="pri" id="btnPwd">保存</button></div>
+      <div class="msg" id="msg3"></div>
+    </div>
+  </div>
+</div>
+
+<script>
+const $ = id => document.getElementById(id);
+let token = sessionStorage.getItem('fr.admin.token') || '';
+const api = (p, opt) => fetch(p, Object.assign({ headers: Object.assign(
+  { 'Content-Type': 'application/json' }, token ? { Authorization: 'Bearer ' + token } : {}) }, opt))
+  .then(r => r.json());
+
+function say(el, txt, ok) { const e = $(el); e.textContent = txt; e.className = 'msg ' + (ok ? 'ok' : 'err'); }
+
+function showPanel(on) {
+  $('loginCard').classList.toggle('hide', on);
+  $('panel').classList.toggle('hide', !on);
+  if (on) loadList();
+}
+
+$('btnLogin').onclick = async () => {
+  const r = await api('/api/admin/login', { method: 'POST', body: JSON.stringify({ acc: $('acc').value, pwd: $('pwd').value }) });
+  if (r.ok) { token = r.token; sessionStorage.setItem('fr.admin.token', token); $('resetBox').classList.add('hide'); showPanel(true); }
+  else if (r.need === 'code') {
+    $('pwdBox').classList.add('hide'); $('codeBox').classList.remove('hide');
+    say('msg1', '密码错误 ' + r.fail + ' 次，需要用邮箱验证码登录。', false);
+  } else say('msg1', '账号或密码不对（已错 ' + (r.fail || 1) + ' 次）', false);
+};
+
+$('btnForgot').onclick = () => {
+  $('pwdBox').classList.add('hide'); $('codeBox').classList.remove('hide');
+  $('resetBox').classList.remove('hide');
+  say('msg1', '先点「发送验证码」，收到后填验证码和新密码，点「重置密码」。', true);
+};
+$('btnBackPwd').onclick = () => { $('pwdBox').classList.remove('hide'); $('codeBox').classList.add('hide'); };
+
+$('btnSendCode').onclick = async () => {
+  const r = await api('/api/admin/code', { method: 'POST', body: JSON.stringify({ reason: 'login' }) });
+  if (r.ok) say('msg1', r.mailed ? '验证码已发到绑定邮箱（10 分钟内有效）' : '验证码已生成；服务器未配置 SMTP_PASS，请到服务端日志查看', true);
+  else say('msg1', r.error || '发送失败', false);
+};
+
+$('btnCodeLogin').onclick = async () => {
+  const r = await api('/api/admin/login-code', { method: 'POST', body: JSON.stringify({ acc: $('acc').value, code: $('code').value }) });
+  if (r.ok) { token = r.token; sessionStorage.setItem('fr.admin.token', token); showPanel(true); }
+  else say('msg1', r.error || '验证码不对', false);
+};
+
+$('btnReset').onclick = async () => {
+  const r = await api('/api/admin/reset', { method: 'POST', body: JSON.stringify({ acc: $('acc').value, code: $('code').value, newPwd: $('newPwd').value }) });
+  if (r.ok) say('msg1', '密码已重置，用新密码登录', true);
+  else say('msg1', r.error || '重置失败', false);
+};
+
+async function loadList() {
+  const r = await api('/api/archive');
+  if (!r.ok) { if (r.error === '登录已过期') { token = ''; showPanel(false); } return; }
+  $('countTxt').textContent = '共 ' + r.count + ' 条';
+  $('tbody').innerHTML = r.rows.map((x, i) => '<tr><td class="medal">' + (i + 1) + '</td><td>' + esc(x.name) + '</td><td class="medal">' + x.score +
+    '</td><td>' + (x.win ? '✓' : '') + '</td><td>' + fmt(x.ms) + '</td><td>' + x.lives + '</td><td>$' + x.money +
+    '</td><td>' + x.wave + '</td><td>' + esc(x.map) + '/' + esc(x.diff) + '</td><td>' + new Date(x.date || 0).toLocaleString('zh-CN') +
+    '</td></tr>').join('');
+  window.__rows = r.rows;
+}
+const esc = s => String(s == null ? '' : s).replace(/[<>&"]/g, c => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;', '"': '&quot;' }[c]));
+const fmt = ms => { const s = Math.round((ms || 0) / 1000); return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'); };
+
+$('btnRefresh').onclick = loadList;
+$('btnLogout').onclick = () => { token = ''; sessionStorage.removeItem('fr.admin.token'); showPanel(false); };
+
+$('btnExport').onclick = async () => {
+  const txt = JSON.stringify(window.__rows || []);
+  $('expTxt').value = txt;
+  try { await navigator.clipboard.writeText(txt); say('msg2', '已生成 ' + (window.__rows || []).length + ' 条，并复制到剪贴板', true); }
+  catch (e) { $('expTxt').select(); say('msg2', '已生成，手动复制文本框内容', true); }
+};
+
+$('btnImport').onclick = async () => {
+  let rows;
+  try { rows = JSON.parse($('impTxt').value); } catch (e) { return say('msg2', 'JSON 格式不对', false); }
+  if (!Array.isArray(rows)) return say('msg2', '需要 JSON 数组', false);
+  const r = await api('/api/archive', { method: 'POST', body: JSON.stringify({ rows }) });
+  if (r.ok) { say('msg2', '导入完成，写入 ' + r.applied + ' 条', true); loadList(); }
+  else say('msg2', r.error || '导入失败', false);
+};
+
+$('btnClear').onclick = async () => {
+  if (!confirm('清空全部榜单记录？不可恢复。')) return;
+  const r = await api('/api/archive', { method: 'DELETE' });
+  if (r.ok) { say('msg2', '已清空', true); loadList(); } else say('msg2', r.error || '失败', false);
+};
+
+$('btnPwd').onclick = async () => {
+  const r = await api('/api/admin/pwd', { method: 'POST', body: JSON.stringify({ old: $('oldPwd').value, newPwd: $('newPwd2').value }) });
+  if (r.ok) say('msg3', '密码已更新', true); else say('msg3', r.error || '失败', false);
+};
+
+if (token) showPanel(true);
+</script>
+</body>
+</html>

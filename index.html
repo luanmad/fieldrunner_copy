@@ -3709,6 +3709,47 @@ function hallShot() {
     return c.toDataURL('image/jpeg', .62);
   } catch (e) { return ''; }
 }
+/* ---- 在线榜单（配置了服务器地址就走后端，否则用本机存档） ---- */
+function apiBase() { return (CFG.api || '').trim().replace(/\/+$/, ''); }
+async function apiJson(path, opt) {
+  const base = apiBase(); if (!base) return null;
+  const r = await fetch(base + path, Object.assign({
+    headers: Object.assign({ 'Content-Type': 'application/json' }, (opt && opt.token) ? { Authorization: 'Bearer ' + opt.token } : {}),
+    mode: 'cors'
+  }, opt || {}));
+  if (!r.ok) throw new Error('HTTP ' + r.status);
+  return r.json();
+}
+async function hallPull() {
+  if (!apiBase()) return false;
+  try {
+    const j = await apiJson('/api/hall');
+    if (!j || !j.ok) return false;
+    hallWrite((j.rows || []).map(x => ({
+      id: x.id, name: x.name, score: x.score, ms: x.ms, lives: x.lives, money: x.money,
+      wave: x.wave, map: x.map, diff: x.diff, mode: x.mode, mut: x.mut, win: !!x.win,
+      kills: x.kills, leaks: x.leaks, date: x.date, shot: '', hasShot: !!x.shotLen
+    })));
+    return true;
+  } catch (e) { return false; }
+}
+async function hallPush(name, rec) {
+  if (!apiBase()) return null;
+  try { return await apiJson('/api/hall', { method: 'POST', body: JSON.stringify({ name, rec }) }); }
+  catch (e) { return null; }
+}
+async function hallShotOf(r) {
+  if (!r || r.shot) return r && r.shot;
+  if (!apiBase() || !r.id) return '';
+  try {
+    const j = await apiJson('/api/shot/' + r.id);
+    if (j && j.ok && j.shot) { r.shot = j.shot; return j.shot; }
+  } catch (e) {}
+  return '';
+}
+function admToken() { try { return sessionStorage.getItem('fr.admin.tok') || ''; } catch (e) { return ''; } }
+function admSetToken(t) { try { t ? sessionStorage.setItem('fr.admin.tok', t) : sessionStorage.removeItem('fr.admin.tok'); } catch (e) {} }
+
 /* ---- 管理员（导出 / 导入 / 清空 只对管理员开放） ---- */
 const ADMIN_ACC = 'admin', ADMIN_PWD_DEF = 'drf.13810109';
 function adminPwd() { try { return localStorage.getItem('fr.admin.pwd') || ADMIN_PWD_DEF; } catch (e) { return ADMIN_PWD_DEF; } }
@@ -3746,9 +3787,16 @@ function hallSaveHTML() {
 function hallWireSave() {
   const box = document.getElementById('hallSaveBox');
   if (!box) return;
-  const commit = (raw) => {
+  const commit = async (raw) => {
     if (!G._hallRec) return;
-    const r = hallSubmit(raw, G._hallRec);
+    const name = (raw || '').trim().slice(0, 8) || '无名氏';
+    let r = null;
+    if (apiBase()) {
+      const up = await hallPush(name, G._hallRec);
+      if (up && up.ok) { r = { rank: up.rank }; await hallPull(); if (up.rank === 1) unlockAch('rank1'); }
+      else { toast('服务器没连上，先记在本机'); }
+    }
+    if (!r) r = hallSubmit(raw, G._hallRec);
     G._hallSaved = true; G._hallRank = r.rank;
     box.outerHTML = '<p class="hallnote">已刻入榜单（第 ' + r.rank + ' 名' + (r.rank > 10 ? '，未进前十，已存入档案库' : '') + '）。</p>';
     sfx('achv');
@@ -3778,7 +3826,10 @@ function overlayX(fn) {
   b.type = 'button'; b.className = 'ovx'; b.setAttribute('aria-label', '关闭'); b.textContent = '×';
   b.onclick = fn; ovcard.appendChild(b);
 }
+let curOv = '';
+let hallFreshAt = 0;
 function showOverlay(kind) {
+  curOv = kind;
   overlay.style.display = 'flex';
   syncPauseTag();
   if (kind === 'start') {
@@ -3918,82 +3969,147 @@ function showOverlay(kind) {
     overlayX(() => { overlay.style.display = 'none'; syncPauseTag(); updateHudPrep(); });
     if (stars === 3) unlockAch('star3');
   } else if (kind === 'hall') {
-    const all = hallSorted(), top = all.slice(0, 10);
+    const all = hallSorted(), top = all.slice(0, 10), online = !!apiBase();
     ovcard.innerHTML =
-      '<h1>十大元帅 <span>TEN MARSHALS</span></h1>' +
+      '<h1 id="hallTitle">十大元帅 <span>TEN MARSHALS</span></h1>' +
       '<p>排位：<b>总分</b> → 是否通关 → <b>通关用时</b>（短者优先）→ <b>剩余生命</b> → <b>剩余金钱</b>。每位玩家只留自己最好的一局。</p>' +
       (top.length ? hallRows(top, true) : '<p style="color:#8b95a3">榜上还没有人。打完一局，就能把名字刻上去。</p>') +
       (top.length ? '<p class="hallnote">点一行，看那一局的终局战场。</p>' : '') +
-      '<p class="hallnote">档案库共 <b>' + all.length + '</b> 条（含未进前十的底档）。</p>' +
-      '<div class="go"><button class="big" id="hallBack">返回</button><button class="btn" id="hallArch">档案库</button></div>';
+      '<p class="hallnote">' + (online ? '在线榜 · 所有玩家共用服务器数据' : '本机榜 · 未配置排行榜服务器，只有这台机器的记录')
+      + ' · 档案库共 <b>' + all.length + '</b> 条</p>' +
+      '<div class="go"><button class="big" id="hallBack">返回</button>' +
+      (online ? '<button class="btn" id="hallRefresh">刷新</button>' : '') +
+      ((online ? !!admToken() : adminOK()) ? '<button class="btn" id="hallArch">档案库</button>' : '') + '</div>';
     ovcard.querySelectorAll('.hallrow').forEach(el => {
       const r = top[+el.dataset.i];
-      if (!r || !r.shot) return;
-      el.onclick = () => showHallShot(r);
+      if (!r) return;
+      el.onclick = async () => {
+        if (!r.shot && !r.hasShot && !online) return;
+        const sh = await hallShotOf(r);
+        if (sh) showHallShot(r); else toast('这一局没有留下战场图');
+      };
     });
     document.getElementById('hallBack').onclick = () => showOverlay('start');
-    document.getElementById('hallArch').onclick = () => showOverlay('archive');
-    overlayX(() => { overlay.style.display = 'none'; });
-  } else if (kind === 'archive') {
-    const all = hallSorted();
-    ovcard.innerHTML =
-      '<h1 id="archTitle">档案库 <span>全部底档</span></h1>' +
-      '<p>共 <b>' + all.length + '</b> 条。榜单只公布前十，这里留全部记录（最多 ' + HALL_MAX + ' 条，超出自动淘汰最差的）。</p>' +
-      (all.length ? hallRows(all, true) : '<p style="color:#8b95a3">空。</p>') +
-      (adminOK()
-      ? '<div class="hallsave" style="margin-top:12px"><b style="color:#ffd166;font-size:13px">管理员 · 导出 / 导入</b>' +
-      '<textarea id="archTxt" style="width:100%;height:64px;margin-top:8px;font-size:11px;padding:8px;border-radius:9px;color:#cfdae6;background:#141a20;border:1px solid #5d6875;resize:vertical" placeholder="导出的 JSON 会粘贴到这里；换机器时粘回去点「导入」"></textarea>' +
-      '<div class="row" style="margin-top:8px"><button class="btn" id="archExport">复制导出</button>' +
-      '<button class="btn" id="archImport">导入</button><button class="btn" id="archClear">清空</button></div>' +
-      '<div class="row" style="margin-top:8px"><button class="btn" id="archPwd">修改密码</button>' +
-      '<button class="btn" id="archLogout">退出管理员</button></div>' +
-      '<p class="hallnote">导出内容是文字记录，不含终局图（图太大，只留在本机）。</p></div>'
-      : '') +
-      '<div class="go"><button class="big" id="archBack">返回榜单</button></div>';
-    ovcard.querySelectorAll('.hallrow').forEach(el => {
-      const r = all[+el.dataset.i];
-      if (!r || !r.shot) return;
-      el.onclick = () => showHallShot(r);
-    });
-    document.getElementById('archBack').onclick = () => showOverlay('hall');
-    const aTitle = document.getElementById('archTitle');
-    if (aTitle) {
-      let tapN = 0, tapT = 0;
-      aTitle.style.cursor = 'default';
-      aTitle.onclick = () => {
-        const n = Date.now();
-        tapN = (n - tapT < 1200) ? tapN + 1 : 1; tapT = n;
-        if (tapN >= 5) { tapN = 0; showOverlay('admin'); }
+    const hArch = document.getElementById('hallArch');
+    if (hArch) hArch.onclick = () => showOverlay('archive');
+    const hTitle = document.getElementById('hallTitle');
+    if (hTitle) {
+      let tn = 0, tt = 0;
+      hTitle.onclick = () => {
+        const nn = Date.now();
+        tn = (nn - tt < 1200) ? tn + 1 : 1; tt = nn;
+        if (tn >= 5) { tn = 0; showOverlay('admin'); }
       };
     }
-    const pwdBtn = document.getElementById('archPwd');
-    if (pwdBtn) pwdBtn.onclick = () => showOverlay('adminpwd');
-    const outBtn = document.getElementById('archLogout');
-    if (outBtn) outBtn.onclick = () => {
-      try { sessionStorage.removeItem('fr.admin.v1'); } catch (e) {}
-      toast('已退出管理员'); showOverlay('archive');
+    const rf = document.getElementById('hallRefresh');
+    if (rf) rf.onclick = async () => {
+      rf.textContent = '刷新中';
+      hallFreshAt = Date.now();
+      const ok = await hallPull();
+      if (curOv === 'hall') { showOverlay('hall'); if (!ok) toast('服务器没响应'); }
     };
-    if (document.getElementById('archExport')) {
-    document.getElementById('archExport').onclick = async () => {
-      const data = JSON.stringify(all.map(r => Object.assign({}, r, { shot: '' })));
-      const t = document.getElementById('archTxt'); t.value = data;
-      try { await navigator.clipboard.writeText(data); toast('已复制到剪贴板'); }
-      catch (e) { t.select(); toast('已填入文本框，手动复制即可'); }
-    };
-    document.getElementById('archImport').onclick = () => {
-      const t = document.getElementById('archTxt');
-      try {
-        const arr = JSON.parse(t.value.trim());
-        if (!Array.isArray(arr) || !arr.length) throw 0;
-        hallWrite(arr.slice().sort(hallRank).slice(0, HALL_MAX));
-        toast('已导入 ' + arr.length + ' 条'); sfx('achv'); showOverlay('archive');
-      } catch (e) { toast('JSON 格式不对'); }
-    };
-    document.getElementById('archClear').onclick = () => {
-      confirmBox('清空档案库', '榜单记录与终局图会被全部删除，无法恢复。', '清空', () => { hallWrite([]); showOverlay('archive'); });
-    };
+    if (online && Date.now() - hallFreshAt > 8000) {
+      hallFreshAt = Date.now();
+      hallPull().then(ok => { if (ok && curOv === 'hall') showOverlay('hall'); });
     }
     overlayX(() => { overlay.style.display = 'none'; });
+  } else if (kind === 'archive') {
+    const online = !!apiBase(), tk = admToken();
+    const isAdm = online ? !!tk : adminOK();
+    if (!isAdm) {
+      ovcard.innerHTML =
+        '<h1>档案库 <span>仅管理员可见</span></h1>' +
+        '<p style="color:#8b95a3">榜单只公布「十大元帅」。其它记录留在后台，普通玩家看不到。</p>' +
+        '<div class="go"><button class="big" id="archBack">返回榜单</button></div>';
+      document.getElementById('archBack').onclick = () => showOverlay('hall');
+      overlayX(() => { overlay.style.display = 'none'; });
+      return;
+    }
+    const paintArchive = (rows, total) => {
+      const n = (total == null ? rows.length : total);
+      ovcard.innerHTML =
+        '<h1 id="archTitle">档案库 <span>全部底档</span></h1>' +
+        '<p>共 <b>' + n + '</b> 条。' + (online ? '数据存在服务器，所有玩家看到的是同一份。' : '数据在本机（最多 ' + HALL_MAX + ' 条，超出淘汰最差）。') + '</p>' +
+        (rows.length ? hallRows(rows, true) : '<p style="color:#8b95a3">空。</p>') +
+        '<div class="hallsave" style="margin-top:12px"><b style="color:#ffd166;font-size:13px">导出 / 导入</b>' +
+        '<textarea id="archTxt" style="width:100%;height:64px;margin-top:8px;font-size:11px;padding:8px;border-radius:9px;color:#cfdae6;background:#141a20;border:1px solid #5d6875;resize:vertical" placeholder="点「复制导出」→ JSON 会填到这里；导入时把 JSON 粘进来再点「导入」"></textarea>' +
+        '<div class="row" style="margin-top:8px"><button class="btn" id="archExport">复制导出</button>' +
+        '<button class="btn" id="archImport">导入</button><button class="btn" id="archClear">清空</button></div>' +
+        '<div class="row" style="margin-top:8px"><button class="btn" id="archPwd">修改密码</button>' +
+        '<button class="btn" id="archLogout">退出管理员</button></div>' +
+        '<p class="hallnote">导出内容是文字记录，不含终局图。</p></div>' +
+        '<div class="go"><button class="big" id="archBack">返回榜单</button></div>';
+      ovcard.querySelectorAll('.hallrow').forEach(el => {
+        const r = rows[+el.dataset.i];
+        if (!r) return;
+        el.onclick = async () => {
+          const sh = await hallShotOf(r);
+          if (sh) showHallShot(r); else toast('这一条没有留下战场图');
+        };
+      });
+      document.getElementById('archBack').onclick = () => showOverlay('hall');
+      const aTitle = document.getElementById('archTitle');
+      if (aTitle) {
+        let tapN = 0, tapT = 0;
+        aTitle.style.cursor = 'default';
+        aTitle.onclick = () => {
+          const nn = Date.now();
+          tapN = (nn - tapT < 1200) ? tapN + 1 : 1; tapT = nn;
+        };
+      }
+      document.getElementById('archExport').onclick = async () => {
+        const data = JSON.stringify(rows.map(r => Object.assign({}, r, { shot: '' })));
+        const t = document.getElementById('archTxt'); t.value = data;
+        try { await navigator.clipboard.writeText(data); toast('已复制到剪贴板'); }
+        catch (e) { t.select(); toast('已填入文本框，手动复制即可'); }
+      };
+      document.getElementById('archImport').onclick = async () => {
+        const t = document.getElementById('archTxt');
+        let arr;
+        try { arr = JSON.parse(t.value.trim()); } catch (e) { toast('JSON 格式不对'); return; }
+        if (!Array.isArray(arr) || !arr.length) { toast('JSON 格式不对'); return; }
+        if (online) {
+          try {
+            const j = await apiJson('/api/archive', { method: 'POST', token: tk, body: JSON.stringify({ rows: arr }) });
+            if (j && j.ok) { toast('已导入 ' + j.applied + ' 条'); sfx('achv'); showOverlay('archive'); }
+            else toast('导入失败');
+          } catch (e) { toast('服务器没响应'); }
+          return;
+        }
+        hallWrite(arr.slice().sort(hallRank).slice(0, HALL_MAX));
+        toast('已导入 ' + arr.length + ' 条'); sfx('achv'); showOverlay('archive');
+      };
+      document.getElementById('archClear').onclick = () => {
+        confirmBox('清空档案库', '全部记录会被删除，无法恢复。', '清空', async () => {
+          if (online) {
+            try {
+              const j = await apiJson('/api/archive', { method: 'DELETE', token: tk });
+              if (!j || !j.ok) { toast('清空失败'); return; }
+            } catch (e) { toast('服务器没响应'); return; }
+          } else hallWrite([]);
+          toast('已清空'); showOverlay('archive');
+        });
+      };
+      const pwdBtn = document.getElementById('archPwd');
+      if (pwdBtn) pwdBtn.onclick = () => showOverlay('adminpwd');
+      const outBtn = document.getElementById('archLogout');
+      if (outBtn) outBtn.onclick = () => {
+        admSetToken(''); try { sessionStorage.removeItem('fr.admin.v1'); } catch (e) {}
+        toast('已退出管理员'); showOverlay('hall');
+      };
+      overlayX(() => { overlay.style.display = 'none'; });
+    };
+    if (online) {
+      ovcard.innerHTML = '<h1>档案库 <span>全部底档</span></h1><p>正在读取服务器档案库…</p>';
+      apiJson('/api/archive', { token: tk }).then(j => {
+        if (!j || !j.ok) { admSetToken(''); toast('管理员登录已过期，请重新登录'); showOverlay('admin'); return; }
+        paintArchive(j.rows || [], j.count);
+      }).catch(() => {
+        ovcard.innerHTML = '<h1>档案库 <span>全部底档</span></h1><p>服务器没响应，稍后再试。</p>' +
+          '<div class="go"><button class="big" id="archBack">返回榜单</button></div>';
+        document.getElementById('archBack').onclick = () => showOverlay('hall');
+      });
+    } else paintArchive(hallSorted(), null);
   } else if (kind === 'adminpwd') {
     ovcard.innerHTML =
       '<h1>修改密码</h1>' +
@@ -4004,13 +4120,21 @@ function showOverlay(kind) {
       '<div class="row"><button class="btn" id="pwdSave">保存</button><button class="btn" id="pwdBack">返回</button></div>' +
       '</div></div>';
     document.getElementById('pwdBack').onclick = () => showOverlay('archive');
-    document.getElementById('pwdSave').onclick = () => {
+    document.getElementById('pwdSave').onclick = async () => {
       const o = document.getElementById('pwdOld').value.trim();
       const a = document.getElementById('pwdNew').value.trim();
       const b2 = document.getElementById('pwdNew2').value.trim();
-      if (o !== adminPwd()) { toast('当前密码不对'); return; }
       if (a.length < 6) { toast('新密码太短'); return; }
       if (a !== b2) { toast('两次输入不一致'); return; }
+      if (apiBase()) {
+        try {
+          const j = await apiJson('/api/admin/pwd', { method: 'POST', token: admToken(), body: JSON.stringify({ oldPwd: o, newPwd: a }) });
+          if (j && j.ok) { toast('密码已更新（服务器）'); sfx('achv'); showOverlay('archive'); }
+          else toast((j && j.error) || '当前密码不对');
+        } catch (e) { toast('服务器没响应'); }
+        return;
+      }
+      if (o !== adminPwd()) { toast('当前密码不对'); return; }
       adminSetPwd(a); toast('密码已更新'); sfx('achv'); showOverlay('archive');
     };
     overlayX(() => { overlay.style.display = 'none'; });
@@ -4082,25 +4206,81 @@ function showOverlay(kind) {
     });
     overlayX(() => { overlay.style.display = 'none'; });
   } else if (kind === 'admin') {
+    const online = !!apiBase();
     ovcard.innerHTML =
       '<h1>管理员 <span>数据管理</span></h1>' +
-      '<p style="color:#8b95a3">导出 / 导入 / 清空榜单需要管理员账号。玩家不需要登录，榜单照常可看。</p>' +
+      '<p style="color:#8b95a3">' + (online
+        ? '已连接排行榜服务器。密码错 5 次后只能走邮箱验证码。'
+        : '本机模式：密码只存在这台机器。配好排行榜服务器后可用邮箱验证码找回密码。') + '</p>' +
       '<div class="hallsave"><div class="row" style="flex-direction:column;align-items:stretch;gap:8px">' +
-      '<input id="admAcc" maxlength="20" placeholder="账号" autocomplete="off">' +
-      '<input id="admPwd" maxlength="20" type="password" placeholder="密码" autocomplete="off">' +
-      '<div class="row"><button class="btn" id="admIn">进入</button><button class="btn" id="admBack">返回</button></div>' +
+      '<input id="admAcc" value="admin" maxlength="20" placeholder="账号" autocomplete="off">' +
+      '<input id="admPwd" type="password" maxlength="24" placeholder="密码" autocomplete="off">' +
+      '<div class="row"><button class="btn" id="admIn">登录</button><button class="btn" id="admBack">返回</button>' +
+      (online ? '<button class="btn" id="admForgot">忘记密码</button>' : '') + '</div>' +
+      (online ? '<div id="admCodeBox" style="display:none">' +
+        '<input id="admCode" maxlength="6" placeholder="邮箱验证码（6 位）" autocomplete="off" style="margin:6px 0 8px">' +
+        '<div class="row"><button class="btn" id="admSend">发送验证码</button>' +
+        '<button class="btn" id="admCodeIn">验证码登录</button></div>' +
+        '<div id="admResetBox" style="display:none;margin-top:8px">' +
+        '<input id="admNew" type="password" maxlength="24" placeholder="新密码（6 位以上）" autocomplete="off" style="margin:0 0 8px">' +
+        '<div class="row"><button class="btn" id="admReset">用验证码重置密码</button></div></div></div>' : '') +
       '</div></div>';
-    const go = () => {
-      const a = (document.getElementById('admAcc').value || '').trim();
-      const p = (document.getElementById('admPwd').value || '').trim();
-      if (a === ADMIN_ACC && p === adminPwd()) {
-        try { sessionStorage.setItem('fr.admin.v1', '1'); } catch (e) {}
-        toast('管理员已登录'); sfx('achv'); showOverlay('archive');
-      } else { toast('账号或密码不对'); sfx('click'); }
+    const codeBox = document.getElementById('admCodeBox');
+    const val = id => (document.getElementById(id).value || '').trim();
+    document.getElementById('admIn').onclick = async () => {
+      if (!online) {
+        if (val('admAcc') === ADMIN_ACC && val('admPwd') === adminPwd()) {
+          try { sessionStorage.setItem('fr.admin.v1', '1'); } catch (e) {}
+          toast('管理员已登录'); sfx('achv'); showOverlay('archive');
+        } else toast('账号或密码不对');
+        return;
+      }
+      try {
+        const j = await apiJson('/api/admin/login', { method: 'POST', body: JSON.stringify({ acc: val('admAcc'), pwd: val('admPwd') }) });
+        if (j && j.ok) {
+          admSetToken(j.token); try { sessionStorage.setItem('fr.admin.v1', '1'); } catch (e) {}
+          toast('管理员已登录'); sfx('achv'); showOverlay('archive');
+        } else if (j && j.need === 'code') {
+          codeBox.style.display = ''; toast('密码已错 ' + j.fail + ' 次，请用邮箱验证码登录');
+        } else toast('账号或密码不对' + (j && j.fail ? '（第 ' + j.fail + ' 次）' : ''));
+      } catch (e) { toast('服务器没响应'); }
     };
-    document.getElementById('admIn').onclick = go;
-    document.getElementById('admPwd').addEventListener('keydown', e => { if (e.key === 'Enter') go(); });
-    document.getElementById('admBack').onclick = () => showOverlay('archive');
+    const fg = document.getElementById('admForgot');
+    if (fg) fg.onclick = () => {
+      codeBox.style.display = '';
+      document.getElementById('admResetBox').style.display = '';
+      toast('点「发送验证码」，填验证码 + 新密码再点重置');
+    };
+    const sd = document.getElementById('admSend');
+    if (sd) sd.onclick = async () => {
+      sd.textContent = '发送中…'; sd.disabled = true;
+      try {
+        const j = await apiJson('/api/admin/code', { method: 'POST', body: JSON.stringify({ reason: 'login' }) });
+        if (j && j.ok) toast(j.mailed ? '验证码已发到绑定邮箱（10 分钟有效）' : '服务器还没配邮箱授权码，验证码在服务端日志里');
+        else toast((j && j.error) || '发送失败');
+      } catch (e) { toast('服务器没响应'); }
+      sd.textContent = '发送验证码'; sd.disabled = false;
+    };
+    const ci = document.getElementById('admCodeIn');
+    if (ci) ci.onclick = async () => {
+      try {
+        const j = await apiJson('/api/admin/login-code', { method: 'POST', body: JSON.stringify({ acc: val('admAcc'), code: val('admCode') }) });
+        if (j && j.ok) {
+          admSetToken(j.token); try { sessionStorage.setItem('fr.admin.v1', '1'); } catch (e) {}
+          toast('管理员已登录'); sfx('achv'); showOverlay('archive');
+        } else toast((j && j.error) || '验证码不对');
+      } catch (e) { toast('服务器没响应'); }
+    };
+    const rs = document.getElementById('admReset');
+    if (rs) rs.onclick = async () => {
+      if (val('admNew').length < 6) return toast('新密码至少 6 位');
+      try {
+        const j = await apiJson('/api/admin/reset', { method: 'POST', body: JSON.stringify({ acc: val('admAcc'), code: val('admCode'), newPwd: val('admNew') }) });
+        if (j && j.ok) { toast('密码已重置，用新密码登录'); showOverlay('admin'); }
+        else toast((j && j.error) || '重置失败');
+      } catch (e) { toast('服务器没响应'); }
+    };
+    document.getElementById('admBack').onclick = () => showOverlay('hall');
     overlayX(() => { overlay.style.display = 'none'; });
   } else if (kind === 'set') {
     ovcard.innerHTML =
@@ -4109,7 +4289,10 @@ function showOverlay(kind) {
       '<div class="setrow"><span>音效</span><input id="cSfx" type="range" min="0" max="100" value="' + Math.round(CFG.sfx * 100) + '"><em id="cSfxV">' + Math.round(CFG.sfx * 100) + '</em></div>' +
       '<div class="setrow"><span>粒子</span><button class="switch ' + (CFG.particles ? 'on' : '') + '" id="cPar">' + (CFG.particles ? '开' : '关') + '</button><em style="width:auto">爆炸与火花特效</em></div>' +
       '<div class="setrow"><span>屏幕</span><button class="switch" id="cFs">全屏横屏</button><button class="switch" id="cFsExit">退出全屏</button><em style="width:auto">iPhone 点「分享 → 添加到主屏幕」，从图标打开即全屏</em></div>' +
-      '<div class="setrow" style="margin-top:18px"><span>存档</span><button class="switch" id="cClearSave">清空存档</button><button class="switch" id="cClearAch">清空成就</button></div>' +
+      '<div class="setrow" style="margin-top:18px;align-items:center"><span>榜单</span><input id="cApi" type="url" placeholder="https://你的域名" value="' + (CFG.api || '') + '" style="flex:1;min-width:0;font-size:12px;padding:7px 9px;border-radius:8px;background:#141a20;border:1px solid #5d6875;color:#cfdae6">' +
+      '<button class="switch" id="cApiSave">连通</button></div>' +
+      '<div class="setrow"><span></span><em style="width:auto">留空＝只存本机；填服务器地址后全服共用一份榜单</em></div>' +
+      '<div class="setrow" style="margin-top:12px"><span>存档</span><button class="switch" id="cClearSave">清空存档</button><button class="switch" id="cClearAch">清空成就</button></div>' +
       '<div class="go"><button class="big" id="cClose">完成</button></div>';
     const cm = document.getElementById('cMusic'), cs = document.getElementById('cSfx');
     cm.oninput = () => { CFG.music = +cm.value / 100; document.getElementById('cMusicV').textContent = cm.value; saveCfg(); musicSetVolume(); };
@@ -4122,6 +4305,15 @@ function showOverlay(kind) {
     const fsB = document.getElementById('cFs'), fsX = document.getElementById('cFsExit');
     if (fsB) fsB.onclick = () => enterLandscapeFullscreen();
     if (fsX) fsX.onclick = () => exitLandscapeFullscreen();
+    document.getElementById('cApiSave').onclick = async () => {
+      const v = (document.getElementById('cApi').value || '').trim().replace(/\/+$/, '');
+      CFG.api = v; saveCfg(); admSetToken('');
+      if (!v) { toast('已切回本机模式'); return; }
+      try {
+        const j = await apiJson('/api/ping');
+        toast(j && j.ok ? '服务器已连通，榜单改为全服共用' : '连上了但返回异常');
+      } catch (e) { toast('没连上，检查地址或服务是否在跑'); }
+    };
     document.getElementById('cClearSave').onclick = () => {
       confirmBox('清空存档', '当前这局的进度会被删除，且无法恢复。', '清空', () => { clearSave(); toast('存档已清空'); });
     };
@@ -4708,7 +4900,7 @@ function sfx(kind, size) {
    设置（本地保存）
    ========================================================= */
 const CFG_KEY = 'fr.cfg.v1';
-let CFG = { music: 0.55, sfx: 0.85, particles: true };
+let CFG = { music: 0.55, sfx: 0.85, particles: true, api: '' };
 try { Object.assign(CFG, JSON.parse(localStorage.getItem(CFG_KEY) || '{}') || {}); } catch (e) {}
 function saveCfg() { try { localStorage.setItem(CFG_KEY, JSON.stringify(CFG)); } catch (e) {} }
 function applyCfg() {
