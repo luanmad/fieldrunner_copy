@@ -3706,6 +3706,26 @@ const HALL_KEY = 'fr.hall.v1', HALL_MAX = 60;
 function hallAll() {
   try { return JSON.parse(localStorage.getItem(HALL_KEY) || '[]') || []; } catch (e) { return []; }
 }
+/* 本机成绩池：连服务器后本机榜会被在线榜覆盖，这里单独留一份，供「导入本机成绩」用 */
+const ANON_KEY = 'fr.hall.anon.v1';
+function anonAll() {
+  try { return JSON.parse(localStorage.getItem(ANON_KEY) || '[]') || []; } catch (e) { return []; }
+}
+function anonMerge(list) {
+  const m = new Map();
+  const key = r => [r.name, r.score | 0, r.ms | 0, r.date | 0].join('|');
+  anonAll().forEach(r => m.set(key(r), r));
+  (list || []).forEach(r => m.set(key(r), r));
+  const arr = [...m.values()].sort(hallRank).slice(0, 60).map(r => Object.assign({}, r, { shot: '' }));
+  try { localStorage.setItem(ANON_KEY, JSON.stringify(arr)); } catch (e) {}
+}
+function anonPool() {
+  const m = new Map();
+  const key = r => [r.name, r.score | 0, r.ms | 0, r.date | 0].join('|');
+  anonAll().forEach(r => m.set(key(r), r));
+  hallAll().forEach(r => m.set(key(r), r));
+  return [...m.values()].sort(hallRank);
+}
 function hallWrite(list) {
   try {
     const keep = list.slice().sort(hallRank).slice(0, 10);
@@ -3790,6 +3810,7 @@ async function hallPull() {
   try {
     const j = await apiJson('/api/hall');
     if (!j || !j.ok) return false;
+    anonMerge(hallAll());
     hallWrite((j.rows || []).map(x => ({
       id: x.id, name: x.name, score: x.score, ms: x.ms, lives: x.lives, money: x.money,
       wave: x.wave, map: x.map, diff: x.diff, mode: x.mode, mut: x.mut, win: !!x.win,
@@ -3894,6 +3915,21 @@ function hallSaveHTML() {
     '<button class="btn" id="hallAnon">隐姓埋名</button></div>' +
     '<p class="hallnote">留名后与全服其他记录同台排位，同名只保留最好的一局；PK 榜只公布前 10，其余进档案库。登录账号可不填名号，直接用自己的名号上榜。</p>' +
     '</div>';
+}
+/* 匿名时期的成绩 → 手工导入到账号名下（同名取更好一局由服务端保证） */
+async function hallImportBest() {
+  const rows = anonPool();
+  if (!rows.length) return { ok: false, error: '本机还没有成绩' };
+  if (!acctOn() || !apiBase()) return { ok: false, error: '需要登录且连上服务器' };
+  const best = rows.slice().sort(hallRank)[0];
+  const rec = {
+    score: best.score | 0, ms: best.ms | 0, lives: best.lives | 0, money: best.money | 0,
+    wave: best.wave | 0, map: best.map, diff: best.diff, mode: best.mode || 'classic',
+    mut: best.mut || 'none', win: best.win ? 1 : 0, relay: best.relay ? 1 : 0,
+    kills: best.kills | 0, leaks: best.leaks | 0, saved: 0, date: best.date || Date.now()
+  };
+  const j = await hallPush(ACCT.name, rec);
+  return j || { ok: false, error: '服务器没响应' };
 }
 async function hallAuto() {
   if (!G._hallRec || G._hallSaved) return;
@@ -4424,7 +4460,9 @@ function showOverlay(kind) {
         '<input id="acSign" maxlength="30" placeholder="一句签名" value="' + hallEsc(p.sign || '') + '" autocomplete="off">' +
         '<div class="row"><button class="btn" id="acSave">保存资料</button><button class="btn" id="acOut">退出登录</button></div>' +
         '</div></div>' +
-        '<div class="go"><button class="big" id="acBack">返回</button><button class="btn" id="acSlots">我的存档</button></div>';
+        '<div class="go"><button class="big" id="acBack">返回</button><button class="btn" id="acSlots">我的存档</button>' +
+        (online && anonPool().length ? '<button class="btn" id="acImport">导入本机成绩</button>' : '') + '</div>' +
+        (online && anonPool().length ? '<p class="hallnote">这台设备存着 ' + anonPool().length + ' 条匿名成绩，可以挑最好的一局记到「' + hallEsc(ACCT.name) + '」名下；云端已有更好的成绩不会被覆盖。</p>' : '');
       document.getElementById('acSave').onclick = async () => {
         if (!apiBase()) { toast('没连服务器，资料暂时存不了'); return; }
         const profile = {
@@ -4448,6 +4486,19 @@ function showOverlay(kind) {
       };
       document.getElementById('acBack').onclick = () => showOverlay('start');
       document.getElementById('acSlots').onclick = () => showOverlay('slots');
+      const impBtn = document.getElementById('acImport');
+      if (impBtn) impBtn.onclick = () => {
+        const best = anonPool()[0];
+        confirmBox('导入本机成绩', '把本机最高的一局（' + (best.score | 0) + ' 分 · ' + (MAPS[best.map] ? MAPS[best.map].name : '-')
+          + ' 第 ' + (best.wave | 0) + ' 波）记到「' + hallEsc(ACCT.name) + '」名下？云端已有更好成绩则保持不变。', '导入', async () => {
+          const j = await hallImportBest();
+          if (j && j.ok) {
+            hallFreshAt = Date.now(); await hallPull();
+            toast('已导入：' + (j.rank ? ('第 ' + j.rank + ' 名') : '记入成功'));
+            showOverlay('acct');
+          } else toast((j && j.error) || '导入失败');
+        });
+      };
       overlayX(() => { overlay.style.display = 'none'; });
       return;
     }
@@ -4465,7 +4516,7 @@ function showOverlay(kind) {
       '<input id="rgPwd" type="password" maxlength="24" placeholder="密码（6 位以上）" autocomplete="off">' +
       '<input id="rgPwd2" type="password" maxlength="24" placeholder="再输一次密码" autocomplete="off">' +
       '<div class="row"><button class="btn" id="rgGo">注册并登录</button></div></div>' +
-      '<p class="hallnote">不注册也能玩，只是存档只在本机、成绩不能进 PK 榜。</p></div>' +
+      '<p class="hallnote">不注册也能玩：存档只在本机、成绩要在结算时留名才进 PK 榜；注册后成绩自动上榜、存档还能公开到接力档。</p></div>' +
       '<div class="go"><button class="big" id="acBack">返回</button></div>';
     document.getElementById('acBack').onclick = () => showOverlay('start');
     document.getElementById('lgGo').onclick = async () => {
