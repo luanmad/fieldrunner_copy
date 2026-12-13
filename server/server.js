@@ -172,15 +172,8 @@ const checkPwd = (pwd, stored) => {
   const a = Buffer.from(h, 'hex'), b = Buffer.from(scrypt(pwd, salt), 'hex');
   return a.length === b.length && crypto.timingSafeEqual(a, b);
 };
-const userByToken = req => {
-  const t = (req.headers.authorization || '').replace(/^Bearer\s+/i, '');
-  const row = t ? db.prepare('SELECT * FROM users WHERE tok = ?').get(t) : null;
-  return row || null;
-};
-const pubUser = u => ({
-  id: u.id, name: u.name, created: u.created,
-  profile: (() => { try { return JSON.parse(u.profile || '{}'); } catch (e) { return {}; } })()
-});
+const userByToken = req => AUTH.userByToken(req);
+const pubUser = u => AUTH.pubUser(u);
 const metaOf = m => {
   const o = (m && typeof m === 'object') ? m : {};
   return JSON.stringify({
@@ -261,7 +254,12 @@ function sendMail(to, subject, text) {
   });
 }
 
+/* ---------------- 账号体系（server/auth.js） ---------------- */
+let AUTH = null;
+
 /* ---------------- 管理员会话 ---------------- */
+AUTH = require('./auth.js')({ db, now, clean, int, audit, sendMail, setting, setSetting, DEV_SHOW_CODE, okJson, readBody });
+
 const sessions = new Map();     // token -> {exp, uid}（uid 为空表示管理员）
 const newToken = () => crypto.randomBytes(24).toString('hex');
 const auth = req => {
@@ -306,6 +304,15 @@ const server = http.createServer(async (req, res) => {
   const p = url.pathname;
 
   if (req.method === 'OPTIONS') return okJson(res, { ok: true });
+
+  /* 账号体系（注册/登录/续期/改密/找回/后台账号管理） */
+  try {
+    if (await AUTH.handle(req, res, { ip, url, p, adminAuth: auth })) return;
+  } catch (e) {
+    console.error('[auth]', e);
+    if (!res.headersSent) return okJson(res, { ok: false, error: '账号服务异常' }, 500);
+    return;
+  }
 
   try {
     /* 静态：管理后台 */
@@ -511,63 +518,11 @@ const server = http.createServer(async (req, res) => {
       return okJson(res, { ok: true, applied: n });
     }
 
-    /* 玩家：注册 */
-    if (p === '/api/user/register' && req.method === 'POST') {
-      const b = await readBody(req);
-      const name = clean(b.name, 12).trim();
-      const pwd = String(b.pwd || '');
-      if (!/^[\u4e00-\u9fa5A-Za-z0-9_-]{2,12}$/.test(name)) return okJson(res, { ok: false, error: '名号 2–12 位，只能用中英文、数字、下划线、短横线' });
-      if (pwd.length < 6) return okJson(res, { ok: false, error: '密码至少 6 位' });
-      if (db.prepare('SELECT 1 FROM users WHERE name = ?').get(name)) return okJson(res, { ok: false, error: '这个名号已经有人用了' });
-      const tok = crypto.randomBytes(24).toString('hex');
-      const profile = JSON.stringify(b.profile && typeof b.profile === 'object' ? b.profile : {});
-      const r = db.prepare('INSERT INTO users(name,pwd,tok,profile,created,updated) VALUES(?,?,?,?,?,?)')
-        .run(name, hashPwd(pwd), tok, profile, now(), now());
-      const u = db.prepare('SELECT * FROM users WHERE id = ?').get(r.lastInsertRowid);
-      audit(ip, 'user-register', true, name);
-      return okJson(res, { ok: true, token: tok, user: pubUser(u) });
-    }
-
-    /* 玩家：登录 */
-    if (p === '/api/user/login' && req.method === 'POST') {
-      const b = await readBody(req);
-      const name = clean(b.name, 12).trim();
-      const u = db.prepare('SELECT * FROM users WHERE name = ?').get(name);
-      if (!u || !checkPwd(String(b.pwd || ''), u.pwd)) return okJson(res, { ok: false, error: '名号或密码不对' }, 401);
-      const tok = crypto.randomBytes(24).toString('hex');
-      db.prepare('UPDATE users SET tok = ?, updated = ? WHERE id = ?').run(tok, now(), u.id);
-      audit(ip, 'user-login', true, name);
-      return okJson(res, { ok: true, token: tok, user: pubUser(u) });
-    }
-
-    /* 玩家：我的资料 / 改资料 / 退出 */
-    if (p === '/api/user/me') {
-      const u = userByToken(req);
-      if (!u) return okJson(res, { ok: false, error: '未登录' }, 401);
-      return okJson(res, { ok: true, user: pubUser(u) });
-    }
-    if (p === '/api/user/profile' && req.method === 'POST') {
-      const u = userByToken(req);
-      if (!u) return okJson(res, { ok: false, error: '未登录' }, 401);
-      const b = await readBody(req);
-      const pr = b.profile && typeof b.profile === 'object' ? b.profile : {};
-      const out = {};
-      for (const k of ['nick', 'gender', 'age', 'city', 'sign', 'avatar']) {
-        if (pr[k] != null) out[k] = clean(String(pr[k]), k === 'sign' ? 60 : 24);
-      }
-      db.prepare('UPDATE users SET profile = ?, updated = ? WHERE id = ?').run(JSON.stringify(out), now(), u.id);
-      return okJson(res, { ok: true, profile: out });
-    }
-    if (p === '/api/user/logout' && req.method === 'POST') {
-      const u = userByToken(req);
-      if (u) db.prepare('UPDATE users SET tok = NULL WHERE id = ?').run(u.id);
-      return okJson(res, { ok: true });
-    }
-
     /* 玩家：云端存档（只有登录玩家才会落库） */
     if (p === '/api/saves') {
       const u = userByToken(req);
       if (!u) return okJson(res, { ok: false, error: '未登录' }, 401);
+      if (AUTH.gateMustChange(u, p)) return okJson(res, { ok: false, error: '初始密码仅用于首次登录，请先修改密码', mustChange: true }, 403);
       if (req.method === 'GET') {
         const rows = db.prepare('SELECT id,owner,name,meta,pub,plays,created,updated FROM saves WHERE uid = ? ORDER BY updated DESC LIMIT 30').all(u.id)
           .map(x => { let m = {}; try { m = JSON.parse(x.meta || '{}'); } catch (e) {} return Object.assign({}, x, { meta: m }); });
@@ -614,6 +569,7 @@ const server = http.createServer(async (req, res) => {
       const id = +p.split('/')[3];
       const u = userByToken(req);
       if (!u) return okJson(res, { ok: false, error: '未登录' }, 401);
+      if (AUTH.gateMustChange(u, p)) return okJson(res, { ok: false, error: '初始密码仅用于首次登录，请先修改密码', mustChange: true }, 403);
       const row = db.prepare('SELECT * FROM saves WHERE id = ?').get(id);
       if (!row) return okJson(res, { ok: false, error: '存档不存在' }, 404);
       if (row.uid !== u.id) return okJson(res, { ok: false, error: '只能改自己的存档' }, 403);
@@ -628,6 +584,7 @@ const server = http.createServer(async (req, res) => {
       const id = +p.split('/')[3];
       const u = userByToken(req);
       if (!u) return okJson(res, { ok: false, error: '未登录' }, 401);
+      if (AUTH.gateMustChange(u, p)) return okJson(res, { ok: false, error: '初始密码仅用于首次登录，请先修改密码', mustChange: true }, 403);
       const row = db.prepare('SELECT * FROM saves WHERE id = ?').get(id);
       if (!row) return okJson(res, { ok: false, error: '存档不存在' }, 404);
       if (row.uid !== u.id) return okJson(res, { ok: false, error: '这是别人的存档' }, 403);
@@ -698,9 +655,11 @@ const server = http.createServer(async (req, res) => {
       }
     }
 
+    if (res.headersSent) return;
     return okJson(res, { ok: false, error: 'not found' }, 404);
   } catch (e) {
     console.error(e);
+    if (res.headersSent) return;
     return okJson(res, { ok: false, error: String(e.message || e) }, 500);
   }
 });

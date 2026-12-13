@@ -125,6 +125,31 @@
     </div>
 
     <div class="card">
+      <div class="row" style="margin-top:0">
+        <b>账号管理</b>
+        <span class="hint" id="uCount"></span>
+        <span style="flex:1"></span>
+        <input id="uKw" placeholder="搜名号 / 邮箱" style="max-width:220px" autocomplete="off">
+        <button class="ghost" id="btnUserSearch">搜索</button>
+        <button class="ghost" id="btnUserRefresh">刷新</button>
+      </div>
+      <div style="overflow:auto;max-height:42vh">
+        <table>
+          <thead><tr><th>#</th><th>名号</th><th>邮箱</th><th>状态</th><th>24h 失败</th><th>注册</th><th>最后登录</th><th>操作</th></tr></thead>
+          <tbody id="uBody"></tbody>
+        </table>
+      </div>
+      <label style="margin-top:14px">新建账号（初始密码至少 8 位，首次登录会被要求改密）</label>
+      <div class="grid2">
+        <div><input id="nuName" placeholder="名号（2–12 位）" autocomplete="off"></div>
+        <div><input id="nuEmail" placeholder="邮箱" autocomplete="off"></div>
+        <div><input id="nuPwd" placeholder="初始密码" autocomplete="off"></div>
+        <div class="row" style="margin-top:0"><button class="pri" id="btnUserCreate">建号</button></div>
+      </div>
+      <div class="msg" id="msg5"></div>
+    </div>
+
+    <div class="card">
       <b>修改密码</b>
       <div class="grid2">
         <div><label>当前密码</label><input id="oldPwd" type="password" autocomplete="off"></div>
@@ -148,7 +173,7 @@ function say(el, txt, ok) { const e = $(el); e.textContent = txt; e.className = 
 function showPanel(on) {
   $('loginCard').classList.toggle('hide', on);
   $('panel').classList.toggle('hide', !on);
-  if (on) { loadList(); loadMail(); }
+  if (on) { loadList(); loadMail(); loadUsers(); }
 }
 
 $('btnLogin').onclick = async () => {
@@ -247,6 +272,58 @@ $('btnMailTest').onclick = async () => {
 $('btnPwd').onclick = async () => {
   const r = await api('/api/admin/pwd', { method: 'POST', body: JSON.stringify({ old: $('oldPwd').value, newPwd: $('newPwd2').value }) });
   if (r.ok) say('msg3', '密码已更新', true); else say('msg3', r.error || '失败', false);
+};
+
+/* ---------------- 账号管理 ---------------- */
+const fdate = t => t ? new Date(t).toLocaleString('zh-CN') : '—';
+
+async function loadUsers() {
+  const kw = encodeURIComponent($('uKw').value.trim());
+  const r = await api('/api/admin/users?kw=' + kw);
+  if (!r.ok) { if (r.error === '管理员登录已过期') { token = ''; showPanel(false); } return; }
+  $('uCount').textContent = '共 ' + r.rows.length + (kw ? ' 条匹配' : ' 个账号');
+  $('uBody').innerHTML = r.rows.map(u => '<tr><td>' + u.id + '</td><td>' + esc(u.name) + '</td><td>' + esc(u.email) +
+    '</td><td>' + (u.status ? '<span style="color:#8ad86f">正常</span>' : '<span style="color:#ff9b8a">已禁用</span>') +
+    (u.mustChange ? '<span class="tag">待改密</span>' : '') + (u.role === 'admin' ? '<span class="tag">管理员</span>' : '') +
+    '</td><td>' + (u.fails24 ? '<b style="color:#ff9b8a">' + u.fails24 + '</b>' : '0') +
+    '</td><td>' + fdate(u.created) + '</td><td>' + fdate(u.lastLogin) +
+    '</td><td><button class="ghost" data-act="pwd" data-id="' + u.id + '" data-name="' + esc(u.name) + '">重置密码</button> ' +
+    '<button class="ghost" data-act="' + (u.status ? 'off' : 'on') + '" data-id="' + u.id + '">' + (u.status ? '禁用' : '启用') + '</button> ' +
+    (u.fails24 >= 5 ? '<button class="ghost" data-act="unlock" data-id="' + u.id + '">解锁</button>' : '') +
+    '</td></tr>').join('') || '<tr><td colspan="8" class="hint">没有账号</td></tr>';
+}
+
+$('btnUserRefresh').onclick = loadUsers;
+$('btnUserSearch').onclick = loadUsers;
+$('uKw').onkeydown = e => { if (e.key === 'Enter') loadUsers(); };
+
+$('btnUserCreate').onclick = async () => {
+  const r = await api('/api/admin/users', { method: 'POST', body: JSON.stringify({
+    name: $('nuName').value.trim(), email: $('nuEmail').value.trim(), pwd: $('nuPwd').value }) });
+  if (r.ok) { say('msg5', '账号已建好（id ' + r.id + '），把邮箱和初始密码给玩家，首次登录要改密。', true); $('nuPwd').value = ''; loadUsers(); }
+  else say('msg5', r.error || '建号失败', false);
+};
+
+$('uBody').onclick = async e => {
+  const b = e.target.closest('button'); if (!b) return;
+  const id = +b.dataset.id, act = b.dataset.act;
+  if (act === 'pwd') {
+    const pwd = prompt('给「' + b.dataset.name + '」设置新的临时密码（至少 8 位）：');
+    if (!pwd) return;
+    const r = await api('/api/admin/users/' + id + '/password', { method: 'POST', body: JSON.stringify({ pwd }) });
+    say('msg5', r.ok ? '已重置，该账号下次登录要改密，同时已解锁' : (r.error || '重置失败'), r.ok);
+    loadUsers();
+  } else if (act === 'on' || act === 'off') {
+    const on = act === 'on';
+    if (!on && !confirm('禁用这个账号？禁用后立刻下线，不能再登录。')) return;
+    const r = await api('/api/admin/users/' + id, { method: 'PATCH', body: JSON.stringify({ status: on ? 1 : 0 }) });
+    say('msg5', r.ok ? (on ? '已启用' : '已禁用') : (r.error || '操作失败'), r.ok);
+    loadUsers();
+  } else if (act === 'unlock') {
+    const r = await api('/api/admin/users/' + id, { method: 'PATCH', body: JSON.stringify({ unlock: true }) });
+    say('msg5', r.ok ? '已清除失败记录，可以登录了' : (r.error || '操作失败'), r.ok);
+    loadUsers();
+  }
 };
 
 if (token) showPanel(true);

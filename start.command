@@ -19,8 +19,13 @@ if [ -z "$NODE" ]; then
 fi
 
 VER="$("$NODE" -v)"
-echo "Node $VER  PORT $PORT"
-echo "游戏：  http://localhost:$PORT/"
-echo "管理台：http://localhost:$PORT/admin"
+LAN="$(ipconfig getifaddr en0 2>/dev/null || ipconfig getifaddr en1 2>/dev/null)"
+echo "Node $VER   端口 $PORT"
+echo "游戏：    http://localhost:$PORT/"
+echo "管理台：  http://localhost:$PORT/admin"
+[ -n "$LAN" ] && echo "手机同网：http://$LAN:$PORT/"
+echo "关闭这个窗口或按 Ctrl+C 就停服务"
 echo
+sleep 1
+open "http://localhost:$PORT/" 2>/dev/null
 exec "$NODE" server/server.js
