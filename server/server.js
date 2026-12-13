@@ -57,6 +57,7 @@ CREATE TABLE IF NOT EXISTS hall(
   kills INTEGER NOT NULL DEFAULT 0,
   leaks INTEGER NOT NULL DEFAULT 0,
   shot TEXT,
+  saved INTEGER NOT NULL DEFAULT 0,
   date INTEGER NOT NULL DEFAULT 0,
   updated INTEGER NOT NULL DEFAULT 0
 );
@@ -75,6 +76,7 @@ CREATE TABLE IF NOT EXISTS audit(
   ts INTEGER, ip TEXT, act TEXT, ok INTEGER, note TEXT
 );
 `);
+try { db.exec('ALTER TABLE hall ADD COLUMN saved INTEGER NOT NULL DEFAULT 0'); } catch (e) {}
 if (!db.prepare('SELECT 1 FROM admin WHERE id = 1').get()) {
   db.prepare('INSERT INTO admin(id, acc, pwd, email, updated) VALUES(1, ?, ?, ?, ?)')
     .run(ADMIN_ACC, ADMIN_PWD, ADMIN_EMAIL, Date.now());
@@ -124,11 +126,12 @@ function better(a, b) {                       // a 是否优于 b
   const am = a.ms || 1e12, bm = b.ms || 1e12;
   if (am !== bm) return am < bm;
   if (a.lives !== b.lives) return a.lives > b.lives;
-  return a.money > b.money;
+  if (a.money !== b.money) return a.money > b.money;
+  return !a.saved && !!b.saved;              // 完全同分时，正式结局优先于中途存档
 }
 const ORDER = 'ORDER BY score DESC, win DESC, CASE WHEN ms > 0 THEN ms ELSE 999999999999 END ASC, lives DESC, money DESC';
 
-const ROW_FIELDS = 'id,name,score,ms,lives,money,wave,map,diff,mode,mut,win,kills,leaks,date,length(coalesce(shot,\'\')) AS shotLen';
+const ROW_FIELDS = 'id,name,score,ms,lives,money,wave,map,diff,mode,mut,win,kills,leaks,saved,date,length(coalesce(shot,\'\')) AS shotLen';
 
 /* ---------------- 邮件（SMTP AUTH LOGIN，零依赖） ---------------- */
 function sendMail(to, subject, text) {
@@ -267,21 +270,22 @@ const server = http.createServer(async (req, res) => {
         kills: int(r.kills, 0, 1e9),
         leaks: int(r.leaks, 0, 1e6),
         shot: clean(r.shot, 120000),
+        saved: r.saved ? 1 : 0,
         date: int(r.date || now(), 0, 1e15)
       };
       const old = db.prepare('SELECT * FROM hall WHERE name = ?').get(name);
       let stored = false;
       if (!old) {
-        db.prepare(`INSERT INTO hall(name,score,ms,lives,money,wave,map,diff,mode,mut,win,kills,leaks,shot,date,updated)
-          VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(
+        db.prepare(`INSERT INTO hall(name,score,ms,lives,money,wave,map,diff,mode,mut,win,kills,leaks,shot,saved,date,updated)
+          VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(
           rec.name, rec.score, rec.ms, rec.lives, rec.money, rec.wave, rec.map, rec.diff,
-          rec.mode, rec.mut, rec.win, rec.kills, rec.leaks, rec.shot, rec.date, now());
+          rec.mode, rec.mut, rec.win, rec.kills, rec.leaks, rec.shot, rec.saved, rec.date, now());
         stored = true;
       } else if (better(rec, old)) {
         db.prepare(`UPDATE hall SET score=?,ms=?,lives=?,money=?,wave=?,map=?,diff=?,mode=?,mut=?,
-          win=?,kills=?,leaks=?,shot=?,date=?,updated=? WHERE id=?`).run(
+          win=?,kills=?,leaks=?,shot=?,saved=?,date=?,updated=? WHERE id=?`).run(
           rec.score, rec.ms, rec.lives, rec.money, rec.wave, rec.map, rec.diff, rec.mode, rec.mut,
-          rec.win, rec.kills, rec.leaks, rec.shot, rec.date, now(), old.id);
+          rec.win, rec.kills, rec.leaks, rec.shot, rec.saved, rec.date, now(), old.id);
         stored = true;
       }
       // 只留最好的 HALL_MAX 条
@@ -402,20 +406,21 @@ const server = http.createServer(async (req, res) => {
           money: int(r.money, 0, 1e9), wave: int(r.wave, 0, 9999),
           map: clean(r.map, 24), diff: clean(r.diff, 24), mode: clean(r.mode, 24), mut: clean(r.mut, 24),
           win: r.win ? 1 : 0, kills: int(r.kills, 0, 1e9), leaks: int(r.leaks, 0, 1e6),
-          shot: clean(r.shot, 120000), date: int(r.date || now(), 0, 1e15)
+          shot: clean(r.shot, 120000), saved: r.saved ? 1 : 0,
+          date: int(r.date || now(), 0, 1e15)
         };
         const old = db.prepare('SELECT * FROM hall WHERE name = ?').get(name);
         if (!old) {
-          db.prepare(`INSERT INTO hall(name,score,ms,lives,money,wave,map,diff,mode,mut,win,kills,leaks,shot,date,updated)
-            VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(
+          db.prepare(`INSERT INTO hall(name,score,ms,lives,money,wave,map,diff,mode,mut,win,kills,leaks,shot,saved,date,updated)
+            VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(
             rec.name, rec.score, rec.ms, rec.lives, rec.money, rec.wave, rec.map, rec.diff, rec.mode,
-            rec.mut, rec.win, rec.kills, rec.leaks, rec.shot, rec.date, now());
+            rec.mut, rec.win, rec.kills, rec.leaks, rec.shot, rec.saved, rec.date, now());
           n++;
         } else if (better(rec, old)) {
           db.prepare(`UPDATE hall SET score=?,ms=?,lives=?,money=?,wave=?,map=?,diff=?,mode=?,mut=?,
-            win=?,kills=?,leaks=?,shot=?,date=?,updated=? WHERE id=?`).run(
+            win=?,kills=?,leaks=?,shot=?,saved=?,date=?,updated=? WHERE id=?`).run(
             rec.score, rec.ms, rec.lives, rec.money, rec.wave, rec.map, rec.diff, rec.mode, rec.mut,
-            rec.win, rec.kills, rec.leaks, rec.shot, rec.date, now(), old.id);
+            rec.win, rec.kills, rec.leaks, rec.shot, rec.saved, rec.date, now(), old.id);
           n++;
         }
       }

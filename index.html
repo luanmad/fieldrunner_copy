@@ -925,17 +925,29 @@ function slotAll() {
   try { const a = JSON.parse(localStorage.getItem(SLOT_KEY) || '[]'); return Array.isArray(a) ? a : []; } catch (e) { return []; }
 }
 function slotWrite(a) { try { localStorage.setItem(SLOT_KEY, JSON.stringify(a.slice(0, SLOT_MAX))); } catch (e) {} }
-function slotSave(rawName) {
+async function slotSave(rawName) {
   const name = (rawName || '').trim().slice(0, 8);
   if (!name) { toast('没输入名号，不保存'); return null; }
   if (!G.started) { toast('还没开局'); return null; }
   if (G.over) { toast('这一局已经结束，存不了'); return null; }
+  const shot = hallShot(480);
+  const hrec = Object.assign(hallRec(false), { shot, saved: 1, date: Date.now() });
   const all = slotAll();
-  const rec = { name, ts: Date.now(), data: snapData() };
+  const rec = { name, ts: Date.now(), data: snapData(), shot, hrec };
   const i = all.findIndex(x => x.name === name);
   if (i >= 0) all[i] = rec; else all.unshift(rec);
   slotWrite(all);
-  toast('已存档「' + name + '」');
+  // 存档的画面与分数也进排行榜（同号仍只留更好的一局）
+  let rank = 0;
+  try {
+    const up = await hallPush(name, hrec);
+    if (up && up.ok) { rank = up.rank || 0; await hallPull(); }
+    else rank = hallSubmit(name, hrec).rank;
+  } catch (e) { rank = hallSubmit(name, hrec).rank; }
+  const arr = slotAll(), j = arr.findIndex(x => x.name === name);
+  if (j >= 0) { arr[j].rank = rank; arr[j].hrec = hrec; arr[j].shot = shot; slotWrite(arr); }
+  rec.rank = rank;
+  toast(rank ? '已存档「' + name + '」· 榜上第 ' + rank + ' 名' : '已存档「' + name + '」');
   return rec;
 }
 function slotLoad(i) {
@@ -3650,7 +3662,12 @@ function hallAll() {
   try { return JSON.parse(localStorage.getItem(HALL_KEY) || '[]') || []; } catch (e) { return []; }
 }
 function hallWrite(list) {
-  try { localStorage.setItem(HALL_KEY, JSON.stringify(list)); }
+  try {
+    const keep = list.slice().sort(hallRank).slice(0, 10);
+    const keepSet = new Set(keep.map(r => r.name));
+    list = list.map(r => (keepSet.has(r.name) || !r.shot) ? r : Object.assign({}, r, { shot: '' }));
+    localStorage.setItem(HALL_KEY, JSON.stringify(list));
+  }
   catch (e) { toast('本地存储已满，请到档案库导出后清理'); }
 }
 /* 排序：总分 → 是否通关 → 用时（短优先）→ 生命 → 剩余金钱 */
@@ -3701,12 +3718,12 @@ function hallSubmit(rawName, rec) {
   return { name, rank };
 }
 /* 结束时抓一张战场终局图（纯 canvas，不含 DOM 界面） */
-function hallShot() {
+function hallShot(maxW) {
   try {
-    const w = 640, h = Math.round(640 * cv.height / cv.width);
+    const w = maxW || 640, h = Math.round(w * cv.height / cv.width);
     const c = document.createElement('canvas'); c.width = w; c.height = h;
     c.getContext('2d').drawImage(cv, 0, 0, w, h);
-    return c.toDataURL('image/jpeg', .62);
+    return c.toDataURL('image/jpeg', maxW ? .52 : .62);
   } catch (e) { return ''; }
 }
 /* ---- 在线榜单（配置了服务器地址就走后端，否则用本机存档） ---- */
@@ -3728,7 +3745,7 @@ async function hallPull() {
     hallWrite((j.rows || []).map(x => ({
       id: x.id, name: x.name, score: x.score, ms: x.ms, lives: x.lives, money: x.money,
       wave: x.wave, map: x.map, diff: x.diff, mode: x.mode, mut: x.mut, win: !!x.win,
-      kills: x.kills, leaks: x.leaks, date: x.date, shot: '', hasShot: !!x.shotLen
+      kills: x.kills, leaks: x.leaks, saved: !!x.saved, date: x.date, shot: '', hasShot: !!x.shotLen
     })));
     return true;
   } catch (e) { return false; }
@@ -3767,7 +3784,8 @@ function hallRows(top, clickable) {
   return '<div class="halltable hallwrap">' + top.map((r, i) =>
     '<div class="hallrow' + (i < 3 ? ' r' + (i + 1) : '') + '" data-i="' + i + '"' + (clickable && r.shot ? '' : ' style="cursor:default"') + '>' +
       '<b class="rk">' + (medal[i] || (i + 1)) + '</b>' +
-      '<span class="nm">' + hallEsc(r.name) + (r.win ? ' <em style="font-style:normal;color:#8ad86f;font-size:10px">通关</em>' : '') + hallTagHTML(r, i + 1) + '</span>' +
+      '<span class="nm">' + hallEsc(r.name) + (r.win ? ' <em style="font-style:normal;color:#8ad86f;font-size:10px">通关</em>' : '')
+        + (r.saved ? ' <em style="font-style:normal;color:#8fb0d6;font-size:10px">存档</em>' : '') + hallTagHTML(r, i + 1) + '</span>' +
       '<span class="sc">' + r.score + '</span>' +
       '<span class="ex">' + (MAPS[r.map] ? MAPS[r.map].name : '-') + ' · ' + (DIFFS[r.diff] ? DIFFS[r.diff].name : '-') + ' · '
         + '第 ' + (r.wave || 0) + ' 波 · 用时 ' + hallTime(r.ms) + ' · ❤' + (r.lives | 0) + ' · $' + (r.money | 0) + '</span>' +
@@ -4174,13 +4192,14 @@ function showOverlay(kind) {
       const d = x.data || {};
       return '<div class="slotrow"><div class="sinfo"><b>' + hallEsc(x.name) + '</b>' +
         '<span>' + (MAPS[d.map] ? MAPS[d.map].name : '-') + ' · ' + (DIFFS[d.diff] ? DIFFS[d.diff].name : '-')
-        + ' · 第 ' + (d.wave || 0) + ' 波 · ' + (d.score | 0) + ' 分</span></div>' +
+        + ' · 第 ' + (d.wave || 0) + ' 波 · ' + (d.score | 0) + ' 分'
+        + (x.rank ? ' · 第 ' + x.rank + ' 名' : '') + '</span></div>' +
         '<button class="btn sm" data-load="' + i + '">载入</button>' +
         '<button class="btn sm" data-del="' + i + '">删</button></div>';
     }).join('') : '<p style="color:#8b95a3">还没有存档。打一局，输入名号存起来。</p>';
     ovcard.innerHTML =
       '<h1>存档 <span>命名存档</span></h1>' +
-      '<p>输入名号保存这一局；下次点顶栏「存档」载入继续。不输入名号就不会保存。</p>' +
+      '<p>输入名号保存这一局；下次点顶栏「存档」载入继续。不输入名号就不会保存。存档时的分数、波次和战场画面会一起进排行榜。</p>' +
       '<div class="hallsave"><b style="color:#ffd166;font-size:13px">保存本局</b>' +
       '<div class="row" style="margin-top:8px"><input id="slotName" maxlength="8" placeholder="名号（8 字以内）" autocomplete="off">' +
       '<button class="btn" id="slotSave">保存</button></div>' +
@@ -4190,7 +4209,7 @@ function showOverlay(kind) {
     document.getElementById('slotBack').onclick = () => { overlay.style.display = 'none'; };
     document.getElementById('slotSave').onclick = () => {
       const v = document.getElementById('slotName').value;
-      if (slotSave(v)) showOverlay('slots');
+      Promise.resolve(slotSave(v)).then(r => { if (r) showOverlay('slots'); });
     };
     document.getElementById('slotName').addEventListener('keydown', e => {
       if (e.key === 'Enter') document.getElementById('slotSave').click();
@@ -4634,13 +4653,23 @@ document.getElementById('btnRestart').addEventListener('click', () => {
   } else doIt();
 });
 window.addEventListener('beforeunload', () => saveGame());
+function typingIn(ev) {
+  const t = ev.target;
+  if (!t || !t.tagName) return false;
+  return t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable;
+}
 window.addEventListener('keydown', ev => {
   if (ev.ctrlKey && ev.shiftKey && (ev.key === 'A' || ev.key === 'a')) { ev.preventDefault(); showOverlay('admin'); return; }
-  if (ev.key === 'h' || ev.key === 'H') { ev.preventDefault(); toggleCapture(); return; }
+  if (typingIn(ev)) return;                      // 输入框里打字不抢按键
+  if (ev.key === 'h' || ev.key === 'H') {
+    if (overlay.style.display !== 'none') return; // 面板开着不切观战
+    ev.preventDefault(); toggleCapture(); return;
+  }
   if (document.body.classList.contains('cap')) {
     if (ev.key === 'Escape') { ev.preventDefault(); toggleCapture(false); }
     return;
   }
+  if (overlay.style.display !== 'none') return;  // 面板开着不吃游戏快捷键
   if (G.over) return;
   const keys = Object.keys(TOWERS);
   const n = parseInt(ev.key, 10);
@@ -5159,6 +5188,7 @@ function drawAimCursor() {
 /* 快捷键：Q 空袭 / W 急冻 */
 window.addEventListener('keydown', ev => {
   if (document.body.classList.contains('cap')) return;
+  if (typingIn(ev) || overlay.style.display !== 'none') return;
   if (SKILLS_ON && (ev.key === 'q' || ev.key === 'Q')) { ev.preventDefault(); useSkill('air'); }
   if (SKILLS_ON && (ev.key === 'w' || ev.key === 'W')) { ev.preventDefault(); useSkill('freeze'); }
   if (ev.key === 'Escape' && G.aim) { G.aim = null; updateSkillBar(); }
