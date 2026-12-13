@@ -186,6 +186,7 @@ const metaOf = m => {
     map: clean(o.map, 24), diff: clean(o.diff, 24), mode: clean(o.mode, 24),
     wave: int(o.wave, 0, 9999), score: int(o.score, 0, 1e9),
     lives: int(o.lives, 0, 999), money: int(o.money, 0, 1e9),
+    ms: int(o.ms, 0, 1e10),
     towers: int(o.towers, 0, 999), ts: int(o.ts || now(), 0, 1e15)
   });
 };
