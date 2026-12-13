@@ -3,16 +3,27 @@
 用原生 Canvas 2D + WebAudio 从零复刻《Fieldrunners（坚守阵地）》核心玩法：**用塔当墙折弯路径**，让同一段地形被反复穿过。
 整份游戏只有一个 `index.html`（约 217 KB），无框架、无构建、无外部依赖，双击即可玩。
 
-## 运行
+## 运行（单机玩）
 
 ```bash
-# 直接打开
-open index.html          # macOS
-xdg-open index.html      # Linux
-
-# 或用任意静态服务器（推荐，避免个别浏览器对 file:// 的限制）
-python3 -m http.server 8000   # 然后访问 http://localhost:8000
+open index.html          # macOS，双击也行
 ```
+
+## 运行（本机完整服务：游戏 + PK 榜 + 账号 + 存档 + 接力档）
+
+需要 Node 22 以上（用内置的 `node:sqlite`，不用装任何依赖）。
+
+```bash
+./start.command          # macOS 双击即可；默认端口 8788
+./stop.command           # 停掉
+```
+
+启动后：
+
+- 游戏：`http://localhost:8788/` —— 页面由同一个 Node 进程托管，`/api/*` 同源，不用填任何服务器地址
+- 管理台：`http://localhost:8788/admin` —— 默认 `admin` / `drf.13810109`，进去先改密码、配发件箱
+- 手机同 Wi-Fi 想一起玩：`http://<Mac 的局域网 IP>:8788/`（系统设置 → 网络里看 IP）
+- 数据库：`server/data/hall.db`（SQLite 单文件，备份直接拷走）
 
 `index.html` 与 `assets/` 必须放在同一目录下，图片走相对路径 `./assets/sprite-atlas.png`。
 

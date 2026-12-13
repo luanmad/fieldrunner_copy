@@ -3825,8 +3825,18 @@ function hallShot(maxW) {
 /* 官方榜单服务器：部署好填这里，玩家端什么都不用填；玩家在设置里填了就以他的为准，填空 = 只存本机 */
 const DEFAULT_API = '';
 function apiBase() {
-  const v = (CFG.api == null) ? DEFAULT_API : CFG.api;
-  return String(v).trim().replace(/\/+$/, '');
+  if (CFG.api != null) return String(CFG.api).trim().replace(/\/+$/, '');
+  if (DEFAULT_API) return String(DEFAULT_API).trim().replace(/\/+$/, '');
+  return selfHostBase();   // 自己用 server 托管时，同端口就是榜单服务
+}
+function selfHostBase() {
+  try {
+    if (!/^https?:$/.test(location.protocol)) return '';
+    const h = location.hostname;
+    if (h === 'localhost' || h === '127.0.0.1' || h === '::1' || h === '[::1]' ||
+        /^192\.168\./.test(h) || /^10\./.test(h) || /^172\.(1[6-9]|2\d|3[01])\./.test(h)) return location.origin;
+  } catch (e) {}
+  return '';
 }
 async function apiJson(path, opt) {
   const base = apiBase(); if (!base) return null;
@@ -4711,11 +4721,13 @@ function showOverlay(kind) {
       '<div class="setrow"><span>音效</span><input id="cSfx" type="range" min="0" max="100" value="' + Math.round(CFG.sfx * 100) + '"><em id="cSfxV">' + Math.round(CFG.sfx * 100) + '</em></div>' +
       '<div class="setrow"><span>粒子</span><button class="switch ' + (CFG.particles ? 'on' : '') + '" id="cPar">' + (CFG.particles ? '开' : '关') + '</button><em style="width:auto">爆炸与火花特效</em></div>' +
       '<div class="setrow"><span>屏幕</span><button class="switch" id="cFs">全屏横屏</button><button class="switch" id="cFsExit">退出全屏</button><em style="width:auto">iPhone 点「分享 → 添加到主屏幕」，从图标打开即全屏</em></div>' +
-      '<div class="setrow" style="margin-top:18px;align-items:center"><span>榜单</span><input id="cApi" type="url" placeholder="https://你的域名" value="' + ((CFG.api == null ? DEFAULT_API : CFG.api) || '') + '" style="flex:1;min-width:0;font-size:12px;padding:7px 9px;border-radius:8px;background:#141a20;border:1px solid #5d6875;color:#cfdae6">' +
+      '<div class="setrow" style="margin-top:18px;align-items:center"><span>榜单</span><input id="cApi" type="url" placeholder="https://你的域名" value="' + ((CFG.api == null ? (DEFAULT_API || selfHostBase()) : CFG.api) || '') + '" style="flex:1;min-width:0;font-size:12px;padding:7px 9px;border-radius:8px;background:#141a20;border:1px solid #5d6875;color:#cfdae6">' +
       '<button class="switch" id="cApiSave">连通</button></div>' +
-      '<div class="setrow"><span></span><em style="width:auto">' + (CFG.api == null && DEFAULT_API
-        ? '已默认连官方榜单，改成别的地址可换服；清空＝只存本机'
-        : '留空＝只存本机；填服务器地址后全服共用一份榜单') + '</em></div>' +
+      '<div class="setrow"><span></span><em style="width:auto">' + (CFG.api == null && !DEFAULT_API && selfHostBase()
+        ? '已自动连本机服务（同端口）。填别的地址可换服；清空并留空＝只存本机'
+        : CFG.api == null && DEFAULT_API
+          ? '已默认连官方榜单，改成别的地址可换服；清空＝只存本机'
+          : '留空＝只存本机；填服务器地址后全服共用一份榜单') + '</em></div>' +
       '<div class="setrow" style="margin-top:12px"><span>存档</span><button class="switch" id="cClearSave">清空存档</button><button class="switch" id="cClearAch">清空成就</button></div>' +
       '<div class="go"><button class="big" id="cClose">完成</button></div>';
     const cm = document.getElementById('cMusic'), cs = document.getElementById('cSfx');
@@ -5353,7 +5365,7 @@ function sfx(kind, size) {
    设置（本地保存）
    ========================================================= */
 const CFG_KEY = 'fr.cfg.v1';
-let CFG = { music: 0.55, sfx: 0.85, particles: true, api: '' };
+let CFG = { music: 0.55, sfx: 0.85, particles: true };   // api 不预置：没配就按「官方默认 / 自托管同端口」走
 try { Object.assign(CFG, JSON.parse(localStorage.getItem(CFG_KEY) || '{}') || {}); } catch (e) {}
 function saveCfg() { try { localStorage.setItem(CFG_KEY, JSON.stringify(CFG)); } catch (e) {} }
 function applyCfg() {

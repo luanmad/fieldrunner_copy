@@ -314,7 +314,14 @@ const server = http.createServer(async (req, res) => {
       res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
       return res.end(html);
     }
-    if (p === '/') return okJson(res, { ok: true, name: 'fieldrunners leaderboard', time: now() });
+    if (p === '/') {
+      const idx = path.join(__dirname, '..', 'index.html');
+      if (fs.existsSync(idx)) {
+        res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-cache' });
+        return res.end(fs.readFileSync(idx));
+      }
+      return okJson(res, { ok: true, name: 'fieldrunners leaderboard', time: now() });
+    }
     if (p === '/api/ping') return okJson(res, { ok: true, time: now(), hall: db.prepare('SELECT COUNT(*) AS c FROM hall').get().c });
 
     /* 榜单：前 10 */
@@ -667,6 +674,28 @@ const server = http.createServer(async (req, res) => {
     if (p === '/api/admin/log') {
       if (!auth(req)) return okJson(res, { ok: false, error: '登录已过期' }, 401);
       return okJson(res, { ok: true, rows: db.prepare('SELECT * FROM audit ORDER BY id DESC LIMIT 200').all() });
+    }
+
+    /* 静态：自托管时同一个端口就能打开游戏与素材 */
+    if ((req.method === 'GET' || req.method === 'HEAD') && !p.startsWith('/api/')) {
+      const root = path.join(__dirname, '..');
+      const rel = decodeURIComponent(p).replace(/^\/+/, '');
+      const file = path.join(root, rel);
+      if (rel && file.startsWith(root) && fs.existsSync(file) && fs.statSync(file).isFile()) {
+        const ext = path.extname(file).toLowerCase();
+        const TYPE = {
+          '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8',
+          '.css': 'text/css; charset=utf-8', '.json': 'application/json; charset=utf-8',
+          '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp',
+          '.svg': 'image/svg+xml', '.mp3': 'audio/mpeg', '.ogg': 'audio/ogg', '.wav': 'audio/wav',
+          '.mp4': 'video/mp4', '.ico': 'image/x-icon'
+        };
+        res.writeHead(200, {
+          'Content-Type': TYPE[ext] || 'application/octet-stream',
+          'Cache-Control': ext === '.html' ? 'no-cache' : 'max-age=3600'
+        });
+        return res.end(req.method === 'HEAD' ? undefined : fs.readFileSync(file));
+      }
     }
 
     return okJson(res, { ok: false, error: 'not found' }, 404);
