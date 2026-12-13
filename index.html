@@ -620,7 +620,7 @@ const ACHS = [
   { id:'mut_win',   name:'险中求胜', desc:'在挑战规则下通关' },
   { id:'escort_ok', name:'护送专家', desc:'护送补给车安全抵达基地' },
   { id:'evolve1',   name:'名匠',     desc:'首次把炮塔进化到四阶' },
-  { id:'rank1',     name:'十大元帅', desc:'登顶排行榜第一名' }
+  { id:'rank1',     name:'PK 榜霸主', desc:'登顶 PK 榜第一名' }
 ];
 let ACH = {};
 try { ACH = JSON.parse(localStorage.getItem('fr.ach.v1') || '{}') || {}; } catch (e) { ACH = {}; }
@@ -3793,7 +3793,7 @@ async function hallPull() {
     hallWrite((j.rows || []).map(x => ({
       id: x.id, name: x.name, score: x.score, ms: x.ms, lives: x.lives, money: x.money,
       wave: x.wave, map: x.map, diff: x.diff, mode: x.mode, mut: x.mut, win: !!x.win,
-      kills: x.kills, leaks: x.leaks, saved: !!x.saved, date: x.date, shot: '', hasShot: !!x.shotLen
+      kills: x.kills, leaks: x.leaks, saved: !!x.saved, relay: !!x.relay, date: x.date, shot: '', hasShot: !!x.shotLen
     })));
     return true;
   } catch (e) { return false; }
@@ -3864,7 +3864,7 @@ function adminOK() { try { return sessionStorage.getItem('fr.admin.v1') === '1';
 function hallRec(win) {
   return { score: Math.round(G.score), ms: Math.round((G.playT || 0) * 1000), lives: G.lives,
     money: Math.round(G.money), wave: G.wave, map: G.map, diff: G.diff, mode: G.mode,
-    mut: G.mut || 'none', win: !!win, kills: G.kills || 0,
+    mut: G.mut || 'none', win: !!win, relay: G.relayFrom ? 1 : 0, kills: G.kills || 0,
     leaks: (G.stat && G.stat.leaks) || 0, date: Date.now(), shot: G._shot || '' };
 }
 function hallRows(top, clickable) {
@@ -3873,7 +3873,8 @@ function hallRows(top, clickable) {
     '<div class="hallrow' + (i < 3 ? ' r' + (i + 1) : '') + '" data-i="' + i + '"' + (clickable && r.shot ? '' : ' style="cursor:default"') + '>' +
       '<b class="rk">' + (medal[i] || (i + 1)) + '</b>' +
       '<span class="nm">' + hallEsc(r.name) + (r.win ? ' <em style="font-style:normal;color:#8ad86f;font-size:10px">通关</em>' : '')
-        + (r.saved ? ' <em style="font-style:normal;color:#8fb0d6;font-size:10px">存档</em>' : '') + hallTagHTML(r, i + 1) + '</span>' +
+        + (r.saved ? ' <em style="font-style:normal;color:#8fb0d6;font-size:10px">存档</em>' : '')
+        + (r.relay ? ' <em style="font-style:normal;color:#c9a4ff;font-size:10px">接力</em>' : '') + hallTagHTML(r, i + 1) + '</span>' +
       '<span class="sc">' + r.score + '</span>' +
       '<span class="ex">' + (MAPS[r.map] ? MAPS[r.map].name : '-') + ' · ' + (DIFFS[r.diff] ? DIFFS[r.diff].name : '-') + ' · '
         + '第 ' + (r.wave || 0) + ' 波 · 用时 ' + hallTime(r.ms) + ' · ❤' + (r.lives | 0) + ' · $' + (r.money | 0) + '</span>' +
@@ -3995,7 +3996,7 @@ function showOverlay(kind) {
       '<div class="go">' +
         (hasSave ? '<button class="big" id="ovGo">继续第 ' + saved.wave + ' 波</button>' : '') +
         '<button class="' + (hasSave ? 'btn' : 'big') + '" id="ovStart">' + (hasSave ? '按上方设置开新局' : '开始布防') + '</button>' +
-        '<button class="btn" id="ovHallHome">十大元帅</button>' +
+        '<button class="btn" id="ovHallHome">PK 榜</button>' +
         (slotAll().length ? '<button class="btn" id="ovSlots">存档 ' + slotAll().length + '</button>' : '') +
       '</div>';
     const hh = document.getElementById('ovHallHome');
@@ -4053,7 +4054,7 @@ function showOverlay(kind) {
       tips.map(t => '<p style="color:#8b95a3">' + t + '</p>').join('') +
       '<p style="color:#8b95a3">本局用时 <b>' + hallTime(G._hallRec.ms) + '</b> · 剩余金钱 <b>$' + Math.round(G.money) + '</b> · ' + MAPS[G.map].name + ' · ' + DIFFS[G.diff].name + '</p>' +
       hallSaveHTML() +
-      '<div class="go"><button class="big" id="ovAgain">再来一局</button><button class="btn" id="ovMenu">换个地图</button><button class="btn" id="ovHall">十大元帅</button></div>';
+      '<div class="go"><button class="big" id="ovAgain">再来一局</button><button class="btn" id="ovMenu">换个地图</button><button class="btn" id="ovHall">PK 榜</button></div>';
     document.getElementById('ovAgain').onclick = () => {
       clearSave(); newGame(G.map, G.diff, G.mode); G.started = true;
       overlay.style.display = 'none';
@@ -4081,7 +4082,7 @@ function showOverlay(kind) {
         ? '<p style="color:#ffd166;font-weight:800">解锁新地图：' + G._newUnlock.map(k => MAPS[k].name).join('、') + '！</p>' : '') +
       '<p style="color:#8b95a3">' + MAPS[G.map].name + ' · ' + DIFFS[G.diff].name + ' 通关（本图最佳 ★' + mapStars(G.map) + '）。用时 <b>' + hallTime(G._hallRec.ms) + '</b>。</p>' +
       hallSaveHTML() +
-      '<div class="go"><button class="big" id="ovAgain">再打一局</button><button class="btn" id="ovMenu">换个地图</button><button class="btn" id="ovHall">十大元帅</button></div>';
+      '<div class="go"><button class="big" id="ovAgain">再打一局</button><button class="btn" id="ovMenu">换个地图</button><button class="btn" id="ovHall">PK 榜</button></div>';
     document.getElementById('ovAgain').onclick = () => {
       clearSave(); newGame(G.map, G.diff, G.mode); G.started = true;
       overlay.style.display = 'none';
@@ -4143,7 +4144,7 @@ function showOverlay(kind) {
     if (!isAdm) {
       ovcard.innerHTML =
         '<h1>档案库 <span>仅管理员可见</span></h1>' +
-        '<p style="color:#8b95a3">榜单只公布「十大元帅」。其它记录留在后台，普通玩家看不到。</p>' +
+        '<p style="color:#8b95a3">榜单只公布前 10 名（PK 榜）。其它记录留在后台，普通玩家看不到。</p>' +
         '<div class="go"><button class="big" id="archBack">返回榜单</button></div>';
       document.getElementById('archBack').onclick = () => showOverlay('hall');
       overlayX(() => { overlay.style.display = 'none'; });
@@ -4160,6 +4161,7 @@ function showOverlay(kind) {
         '<div class="row" style="margin-top:8px"><button class="btn" id="archExport">复制导出</button>' +
         '<button class="btn" id="archImport">导入</button><button class="btn" id="archClear">清空</button></div>' +
         '<div class="row" style="margin-top:8px"><button class="btn" id="archPwd">修改密码</button>' +
+        (online ? '<button class="btn" id="archMail">发件箱设置</button>' : '') +
         '<button class="btn" id="archLogout">退出管理员</button></div>' +
         '<p class="hallnote">导出内容是文字记录，不含终局图。</p></div>' +
         '<div class="go"><button class="big" id="archBack">返回榜单</button></div>';
@@ -4216,6 +4218,12 @@ function showOverlay(kind) {
       };
       const pwdBtn = document.getElementById('archPwd');
       if (pwdBtn) pwdBtn.onclick = () => showOverlay('adminpwd');
+      const mailBtn = document.getElementById('archMail');
+      if (mailBtn) mailBtn.onclick = () => {
+        const u = apiBase() + '/admin';
+        try { window.open(u, '_blank'); } catch (e) {}
+        toast('已在浏览器打开管理页：登录后可配发件箱');
+      };
       const outBtn = document.getElementById('archLogout');
       if (outBtn) outBtn.onclick = () => {
         admSetToken(''); try { sessionStorage.removeItem('fr.admin.v1'); } catch (e) {}
@@ -4528,7 +4536,7 @@ function showOverlay(kind) {
         toast('接力 ' + G.relayFrom + '：分数从 0 开始');
       });
     });
-  } else if (kind === 'admin') {  } else if (kind === 'admin') {
+  } else if (kind === 'admin') {
     const online = !!apiBase();
     ovcard.innerHTML =
       '<h1>管理员 <span>数据管理</span></h1>' +
@@ -4579,7 +4587,12 @@ function showOverlay(kind) {
       sd.textContent = '发送中…'; sd.disabled = true;
       try {
         const j = await apiJson('/api/admin/code', { method: 'POST', body: JSON.stringify({ reason: 'login' }) });
-        if (j && j.ok) toast(j.mailed ? '验证码已发到绑定邮箱（10 分钟有效）' : '服务器还没配邮箱授权码，验证码在服务端日志里');
+        if (j && j.ok) {
+          if (j.code) {
+            const ci0 = document.getElementById('admCode'); if (ci0) ci0.value = j.code;
+            toast('开发模式：验证码 ' + j.code + '（已自动填入，10 分钟内有效）');
+          } else toast('验证码已发到收码邮箱（10 分钟有效）');
+        }
         else toast((j && j.error) || '发送失败');
       } catch (e) { toast('服务器没响应'); }
       sd.textContent = '发送验证码'; sd.disabled = false;

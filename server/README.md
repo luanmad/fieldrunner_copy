@@ -14,8 +14,9 @@ SMTP_USER=luanmad_okppt@163.com SMTP_PASS='<163 客户端授权码>' \
 node server.js
 ```
 
-- `SMTP_PASS` 不填也能跑，只是验证码只打到服务端日志里，不发邮件。
-- 调试时可加 `DEV_SHOW_CODE=1`，接口会把验证码直接返回（上线务必去掉）。
+- 发件箱可在 `/admin` 页面「发件箱」卡片里配（写到 `settings` 表，优先于环境变量）：SMTP 服务器 / 端口 / 发件邮箱 / 收码邮箱 / 授权码，另有「发测试邮件」。
+- 没配授权码时接口直接把验证码 `code` 返回，页面会显示并自动填入（开发阶段的临时办法）。配好后自动改走真实邮件。
+- 调试可用 `DEV_SHOW_CODE=1` 强制返回验证码。
 - `DB_PATH` 默认 `server/data/hall.db`；`HALL_MAX` 默认 500，超出淘汰最差。
 
 ## 接口
@@ -48,9 +49,12 @@ node server.js
 | POST | `/api/save/:id/pub` | 公开到接力档 / 撤回（仅本人） |
 | DELETE | `/api/save/:id` | 删除（仅本人，前端有二次确认） |
 | GET | `/api/relay` | 接力档：所有公开存档（含提供者与关卡信息） |
+| GET/POST | `/api/admin/mail` | 读/存发件箱配置（GET 不回传授权码，只回 `hasPass`） |
+| POST | `/api/admin/mail-test` | 用当前配置发一封测试邮件 |
 
 - 密码用 `crypto.scrypt` 加盐哈希，token 24 字节随机、存 `users.tok`，重新登录会顶掉旧 token。
 - 未登录玩家只写本机 localStorage，服务端不接受匿名存档与公开操作。
+- `hall` 表有 `relay` 列：接力局成绩照常进 PK 榜，但带「接力」徽章、管理页「类型」列显示接力，和正常局区分。
 
 ## 接前端
 

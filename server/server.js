@@ -54,6 +54,7 @@ CREATE TABLE IF NOT EXISTS hall(
   wave INTEGER NOT NULL DEFAULT 0,
   map TEXT, diff TEXT, mode TEXT, mut TEXT,
   win INTEGER NOT NULL DEFAULT 0,
+  relay INTEGER NOT NULL DEFAULT 0,
   kills INTEGER NOT NULL DEFAULT 0,
   leaks INTEGER NOT NULL DEFAULT 0,
   shot TEXT,
@@ -94,12 +95,17 @@ CREATE TABLE IF NOT EXISTS saves(
   updated INTEGER NOT NULL DEFAULT 0,
   UNIQUE(uid, name)
 );
+CREATE TABLE IF NOT EXISTS settings(
+  k TEXT PRIMARY KEY,
+  v TEXT
+);
 CREATE TABLE IF NOT EXISTS audit(
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   ts INTEGER, ip TEXT, act TEXT, ok INTEGER, note TEXT
 );
 `);
 try { db.exec('ALTER TABLE hall ADD COLUMN saved INTEGER NOT NULL DEFAULT 0'); } catch (e) {}
+try { db.exec('ALTER TABLE hall ADD COLUMN relay INTEGER NOT NULL DEFAULT 0'); } catch (e) {}
 if (!db.prepare('SELECT 1 FROM admin WHERE id = 1').get()) {
   db.prepare('INSERT INTO admin(id, acc, pwd, email, updated) VALUES(1, ?, ?, ?, ?)')
     .run(ADMIN_ACC, ADMIN_PWD, ADMIN_EMAIL, Date.now());
@@ -154,7 +160,7 @@ function better(a, b) {                       // a 是否优于 b
 }
 const ORDER = 'ORDER BY score DESC, win DESC, CASE WHEN ms > 0 THEN ms ELSE 999999999999 END ASC, lives DESC, money DESC';
 
-const ROW_FIELDS = 'id,name,score,ms,lives,money,wave,map,diff,mode,mut,win,kills,leaks,saved,date,length(coalesce(shot,\'\')) AS shotLen';
+const ROW_FIELDS = 'id,name,score,ms,lives,money,wave,map,diff,mode,mut,win,relay,kills,leaks,saved,date,length(coalesce(shot,\'\')) AS shotLen';
 
 /* ---------------- 玩家账号 ---------------- */
 const scrypt = (pwd, salt) => crypto.scryptSync(String(pwd), salt, 32).toString('hex');
@@ -185,10 +191,25 @@ const metaOf = m => {
 };
 
 /* ---------------- 邮件（SMTP AUTH LOGIN，零依赖） ---------------- */
+function setting(k, dflt) {
+  const row = db.prepare('SELECT v FROM settings WHERE k = ?').get(k);
+  return (row && row.v != null && row.v !== '') ? row.v : dflt;
+}
+function setSetting(k, v) {
+  db.prepare('INSERT INTO settings(k,v) VALUES(?,?) ON CONFLICT(k) DO UPDATE SET v = excluded.v').run(k, String(v == null ? '' : v));
+}
+const mailCfg = () => ({
+  host: setting('smtp_host', SMTP_HOST),
+  port: +(setting('smtp_port', String(SMTP_PORT)) || 465),
+  user: setting('smtp_user', SMTP_USER),
+  pass: setting('smtp_pass', SMTP_PASS),
+  to: setting('admin_email', ADMIN_EMAIL)
+});
 function sendMail(to, subject, text) {
   return new Promise((resolve, reject) => {
-    if (!SMTP_PASS) return reject(new Error('SMTP_PASS 未配置'));
-    const sock = tls.connect({ host: SMTP_HOST, port: SMTP_PORT, servername: SMTP_HOST }, () => {});
+    const c = mailCfg();
+    if (!c.pass) return reject(new Error('未配置发件箱授权码'));
+    const sock = tls.connect({ host: c.host, port: c.port, servername: c.host }, () => {});
     let stage = 0, buf = '', settled = false;
     const done = (err) => {
       if (settled) return;
@@ -209,17 +230,17 @@ function sendMail(to, subject, text) {
         const b64 = s => Buffer.from(s, 'utf8').toString('base64');
         if (stage === 0) { stage++; send('EHLO fieldrunners'); }
         else if (stage === 1) { stage++; send('AUTH LOGIN'); }
-        else if (stage === 2) { stage++; send(b64(SMTP_USER)); }
-        else if (stage === 3) { stage++; send(b64(SMTP_PASS)); }
+        else if (stage === 2) { stage++; send(b64(c.user)); }
+        else if (stage === 3) { stage++; send(b64(c.pass)); }
         else if (stage === 4) {
           stage++;
-          send('MAIL FROM:<' + SMTP_USER + '>');
+          send('MAIL FROM:<' + c.user + '>');
         } else if (stage === 5) { stage++; send('RCPT TO:<' + to + '>'); }
         else if (stage === 6) { stage++; send('DATA'); }
         else if (stage === 7) {
           stage++;
           const body = [
-            'From: 坚守阵地 <' + SMTP_USER + '>',
+            'From: 坚守阵地 <' + c.user + '>',
             'To: <' + to + '>',
             'Subject: =?UTF-8?B?' + Buffer.from(subject, 'utf8').toString('base64') + '?=',
             'MIME-Version: 1.0',
@@ -265,13 +286,13 @@ async function issueCode(ip, reason) {
   audit(ip, 'send-code', true, reason || '');
   const mail = '【坚守阵地】管理员验证码 ' + code + '，10 分钟内有效。如非本人操作请忽略。';
   let mailed = false;
-  try { await sendMail(a.email || ADMIN_EMAIL, '坚守阵地 · 管理员验证码', mail); mailed = true; }
+  try { await sendMail(a.email || mailCfg().to, '坚守阵地 · 管理员验证码', mail); mailed = true; }
   catch (e) {
     console.log('[邮件未发出]', e.message);
-    console.log('[验证码]', code, '（配置 SMTP_PASS 后会自动发送到 ' + (a.email || ADMIN_EMAIL) + '）');
+    console.log('[验证码]', code, '（在后台配好发件箱后会发到 ' + (a.email || mailCfg().to) + '）');
   }
   const out = { ok: true, mailed };
-  if (DEV_SHOW_CODE) out.code = code;
+  if (DEV_SHOW_CODE || !mailCfg().pass) out.code = code;   // 开发版：验证码直接显示在页面上
   return out;
 }
 
@@ -318,6 +339,7 @@ const server = http.createServer(async (req, res) => {
         mode: clean(r.mode, 24),
         mut: clean(r.mut, 24),
         win: r.win ? 1 : 0,
+        relay: r.relay ? 1 : 0,
         kills: int(r.kills, 0, 1e9),
         leaks: int(r.leaks, 0, 1e6),
         shot: clean(r.shot, 120000),
@@ -327,16 +349,16 @@ const server = http.createServer(async (req, res) => {
       const old = db.prepare('SELECT * FROM hall WHERE name = ?').get(name);
       let stored = false;
       if (!old) {
-        db.prepare(`INSERT INTO hall(name,score,ms,lives,money,wave,map,diff,mode,mut,win,kills,leaks,shot,saved,date,updated)
-          VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(
+        db.prepare(`INSERT INTO hall(name,score,ms,lives,money,wave,map,diff,mode,mut,win,relay,kills,leaks,shot,saved,date,updated)
+          VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(
           rec.name, rec.score, rec.ms, rec.lives, rec.money, rec.wave, rec.map, rec.diff,
-          rec.mode, rec.mut, rec.win, rec.kills, rec.leaks, rec.shot, rec.saved, rec.date, now());
+          rec.mode, rec.mut, rec.win, rec.relay, rec.kills, rec.leaks, rec.shot, rec.saved, rec.date, now());
         stored = true;
       } else if (better(rec, old)) {
         db.prepare(`UPDATE hall SET score=?,ms=?,lives=?,money=?,wave=?,map=?,diff=?,mode=?,mut=?,
-          win=?,kills=?,leaks=?,shot=?,saved=?,date=?,updated=? WHERE id=?`).run(
+          win=?,relay=?,kills=?,leaks=?,shot=?,saved=?,date=?,updated=? WHERE id=?`).run(
           rec.score, rec.ms, rec.lives, rec.money, rec.wave, rec.map, rec.diff, rec.mode, rec.mut,
-          rec.win, rec.kills, rec.leaks, rec.shot, rec.saved, rec.date, now(), old.id);
+          rec.win, rec.relay, rec.kills, rec.leaks, rec.shot, rec.saved, rec.date, now(), old.id);
         stored = true;
       }
       // 只留最好的 HALL_MAX 条
@@ -456,22 +478,22 @@ const server = http.createServer(async (req, res) => {
           score: int(r.score, 0, 1e9), ms: int(r.ms, 0, 1e10), lives: int(r.lives, 0, 999),
           money: int(r.money, 0, 1e9), wave: int(r.wave, 0, 9999),
           map: clean(r.map, 24), diff: clean(r.diff, 24), mode: clean(r.mode, 24), mut: clean(r.mut, 24),
-          win: r.win ? 1 : 0, kills: int(r.kills, 0, 1e9), leaks: int(r.leaks, 0, 1e6),
+          win: r.win ? 1 : 0, relay: r.relay ? 1 : 0, kills: int(r.kills, 0, 1e9), leaks: int(r.leaks, 0, 1e6),
           shot: clean(r.shot, 120000), saved: r.saved ? 1 : 0,
           date: int(r.date || now(), 0, 1e15)
         };
         const old = db.prepare('SELECT * FROM hall WHERE name = ?').get(name);
         if (!old) {
-          db.prepare(`INSERT INTO hall(name,score,ms,lives,money,wave,map,diff,mode,mut,win,kills,leaks,shot,saved,date,updated)
-            VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(
+          db.prepare(`INSERT INTO hall(name,score,ms,lives,money,wave,map,diff,mode,mut,win,relay,kills,leaks,shot,saved,date,updated)
+            VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(
             rec.name, rec.score, rec.ms, rec.lives, rec.money, rec.wave, rec.map, rec.diff, rec.mode,
-            rec.mut, rec.win, rec.kills, rec.leaks, rec.shot, rec.saved, rec.date, now());
+            rec.mut, rec.win, rec.relay, rec.kills, rec.leaks, rec.shot, rec.saved, rec.date, now());
           n++;
         } else if (better(rec, old)) {
           db.prepare(`UPDATE hall SET score=?,ms=?,lives=?,money=?,wave=?,map=?,diff=?,mode=?,mut=?,
-            win=?,kills=?,leaks=?,shot=?,saved=?,date=?,updated=? WHERE id=?`).run(
+            win=?,relay=?,kills=?,leaks=?,shot=?,saved=?,date=?,updated=? WHERE id=?`).run(
             rec.score, rec.ms, rec.lives, rec.money, rec.wave, rec.map, rec.diff, rec.mode, rec.mut,
-            rec.win, rec.kills, rec.leaks, rec.shot, rec.saved, rec.date, now(), old.id);
+            rec.win, rec.relay, rec.kills, rec.leaks, rec.shot, rec.saved, rec.date, now(), old.id);
           n++;
         }
       }
@@ -610,6 +632,33 @@ const server = http.createServer(async (req, res) => {
       const rows = db.prepare('SELECT id,owner,name,meta,pub,plays,updated FROM saves WHERE pub = 1 ORDER BY updated DESC LIMIT ' + lim).all()
         .map(x => { let m = {}; try { m = JSON.parse(x.meta || '{}'); } catch (e) {} return Object.assign({}, x, { meta: m }); });
       return okJson(res, { ok: true, rows, count: db.prepare('SELECT COUNT(*) AS c FROM saves WHERE pub = 1').get().c });
+    }
+
+    /* 管理员：发件箱配置 */
+    if (p === '/api/admin/mail' && req.method === 'GET') {
+      if (!auth(req)) return okJson(res, { ok: false, error: '登录已过期' }, 401);
+      const c = mailCfg();
+      return okJson(res, { ok: true, host: c.host, port: c.port, user: c.user, to: c.to, hasPass: !!c.pass, dev: !c.pass });
+    }
+    if (p === '/api/admin/mail' && req.method === 'POST') {
+      if (!auth(req)) return okJson(res, { ok: false, error: '登录已过期' }, 401);
+      const b = await readBody(req);
+      if (b.host != null) setSetting('smtp_host', clean(b.host, 64));
+      if (b.port != null) setSetting('smtp_port', String(int(b.port, 1, 65535)));
+      if (b.user != null) setSetting('smtp_user', clean(b.user, 64));
+      if (b.to != null) setSetting('admin_email', clean(b.to, 64));
+      if (b.pass != null && b.pass !== '') setSetting('smtp_pass', clean(b.pass, 64));
+      if (b.clearPass) setSetting('smtp_pass', '');
+      const c = mailCfg();
+      audit(ip, 'mail-config', true, c.host + ':' + c.port);
+      return okJson(res, { ok: true, host: c.host, port: c.port, user: c.user, to: c.to, hasPass: !!c.pass });
+    }
+    if (p === '/api/admin/mail-test' && req.method === 'POST') {
+      if (!auth(req)) return okJson(res, { ok: false, error: '登录已过期' }, 401);
+      try {
+        await sendMail(mailCfg().to, '坚守阵地 · 发件箱测试', '这是一封测试邮件，收到说明发件箱配置可用。');
+        return okJson(res, { ok: true, mailed: true });
+      } catch (e) { return okJson(res, { ok: false, error: String(e.message || e) }); }
     }
 
     /* 管理员：审计日志 */

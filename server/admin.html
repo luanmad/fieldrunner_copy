@@ -87,7 +87,7 @@
       </div>
       <div style="overflow:auto;max-height:56vh">
         <table>
-          <thead><tr><th>#</th><th>名字</th><th>分数</th><th>通关</th><th>用时</th><th>生命</th><th>金钱</th><th>波次</th><th>地图/难度</th><th>日期</th></tr></thead>
+          <thead><tr><th>#</th><th>名字</th><th>分数</th><th>类型</th><th>通关</th><th>用时</th><th>生命</th><th>金钱</th><th>波次</th><th>地图/难度</th><th>日期</th></tr></thead>
           <tbody id="tbody"></tbody>
         </table>
       </div>
@@ -108,6 +108,20 @@
         </div>
       </div>
       <div class="msg" id="msg2"></div>
+    </div>
+
+    <div class="card">
+      <b>发件箱（验证码用）</b>
+      <p class="hint" style="margin:6px 0 8px">开发阶段不填授权码也能用：点「发送验证码」后，验证码会直接显示在页面上。配好发件箱后就会走真实邮件。</p>
+      <div class="grid2">
+        <div><label>SMTP 服务器</label><input id="mHost" placeholder="smtp.163.com" autocomplete="off"></div>
+        <div><label>端口</label><input id="mPort" placeholder="465" autocomplete="off"></div>
+        <div><label>发件邮箱</label><input id="mUser" placeholder="luanmad_okppt@163.com" autocomplete="off"></div>
+        <div><label>收码邮箱</label><input id="mTo" placeholder="luanmad_okppt@163.com" autocomplete="off"></div>
+        <div style="grid-column:1/-1"><label>授权码（163 客户端授权码，留空表示不修改）</label><input id="mPass" type="password" placeholder="不填则保持原样" autocomplete="off"></div>
+      </div>
+      <div class="row"><button class="pri" id="btnMail">保存</button><button class="ghost" id="btnMailTest">发测试邮件</button></div>
+      <div class="msg" id="msg4"></div>
     </div>
 
     <div class="card">
@@ -134,7 +148,7 @@ function say(el, txt, ok) { const e = $(el); e.textContent = txt; e.className = 
 function showPanel(on) {
   $('loginCard').classList.toggle('hide', on);
   $('panel').classList.toggle('hide', !on);
-  if (on) loadList();
+  if (on) { loadList(); loadMail(); }
 }
 
 $('btnLogin').onclick = async () => {
@@ -155,7 +169,10 @@ $('btnBackPwd').onclick = () => { $('pwdBox').classList.remove('hide'); $('codeB
 
 $('btnSendCode').onclick = async () => {
   const r = await api('/api/admin/code', { method: 'POST', body: JSON.stringify({ reason: 'login' }) });
-  if (r.ok) say('msg1', r.mailed ? '验证码已发到绑定邮箱（10 分钟内有效）' : '验证码已生成；服务器未配置 SMTP_PASS，请到服务端日志查看', true);
+  if (r.ok) {
+    if (r.code) { $('code').value = r.code; say('msg1', '开发模式：验证码 ' + r.code + '（已自动填入，10 分钟内有效）', true); }
+    else say('msg1', '验证码已发到收码邮箱（10 分钟内有效）', true);
+  }
   else say('msg1', r.error || '发送失败', false);
 };
 
@@ -176,7 +193,7 @@ async function loadList() {
   if (!r.ok) { if (r.error === '登录已过期') { token = ''; showPanel(false); } return; }
   $('countTxt').textContent = '共 ' + r.count + ' 条';
   $('tbody').innerHTML = r.rows.map((x, i) => '<tr><td class="medal">' + (i + 1) + '</td><td>' + esc(x.name) + '</td><td class="medal">' + x.score +
-    '</td><td>' + (x.win ? '✓' : '') + '</td><td>' + fmt(x.ms) + '</td><td>' + x.lives + '</td><td>$' + x.money +
+    '</td><td>' + (x.relay ? '接力' : '正式') + '</td><td>' + (x.win ? '✓' : '') + '</td><td>' + fmt(x.ms) + '</td><td>' + x.lives + '</td><td>$' + x.money +
     '</td><td>' + x.wave + '</td><td>' + esc(x.map) + '/' + esc(x.diff) + '</td><td>' + new Date(x.date || 0).toLocaleString('zh-CN') +
     '</td></tr>').join('');
   window.__rows = r.rows;
@@ -207,6 +224,24 @@ $('btnClear').onclick = async () => {
   if (!confirm('清空全部榜单记录？不可恢复。')) return;
   const r = await api('/api/archive', { method: 'DELETE' });
   if (r.ok) { say('msg2', '已清空', true); loadList(); } else say('msg2', r.error || '失败', false);
+};
+
+async function loadMail() {
+  const r = await api('/api/admin/mail');
+  if (!r.ok) return;
+  $('mHost').value = r.host || ''; $('mPort').value = r.port || '';
+  $('mUser').value = r.user || ''; $('mTo').value = r.to || '';
+  say('msg4', r.hasPass ? '已配置授权码，验证码走真实邮件。' : '还没配授权码：验证码会直接显示在页面上（开发模式）。', true);
+}
+$('btnMail').onclick = async () => {
+  const body = { host: $('mHost').value.trim(), port: $('mPort').value.trim(), user: $('mUser').value.trim(), to: $('mTo').value.trim() };
+  if ($('mPass').value) body.pass = $('mPass').value.trim();
+  const r = await api('/api/admin/mail', { method: 'POST', body: JSON.stringify(body) });
+  if (r.ok) { $('mPass').value = ''; say('msg4', '发件箱已保存', true); loadMail(); } else say('msg4', r.error || '保存失败', false);
+};
+$('btnMailTest').onclick = async () => {
+  const r = await api('/api/admin/mail-test', { method: 'POST' });
+  say('msg4', r.ok ? '测试邮件已发出，去收件箱看看' : ('发送失败：' + (r.error || '')), r.ok);
 };
 
 $('btnPwd').onclick = async () => {
