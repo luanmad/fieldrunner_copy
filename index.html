@@ -292,6 +292,13 @@
     backdrop-filter:blur(4px);opacity:.55;transition:opacity .2s;}
   #capTag:hover{opacity:1;}
   body.cap #capTag{display:block;}
+  #capHud{display:none;position:fixed;left:10px;top:10px;z-index:96;gap:8px;pointer-events:none;}
+  body.cap #capHud{display:flex;}
+  #capHud .ch{font-size:13px;font-weight:700;color:#e8f1fa;padding:5px 11px;border-radius:9px;
+    background:rgba(8,12,16,.55);border:1px solid rgba(255,255,255,.14);backdrop-filter:blur(3px);
+    font-variant-numeric:tabular-nums;text-shadow:0 1px 2px rgba(0,0,0,.6);}
+  #capHud #chLives{color:#ff9c8c;} #capHud #chMoney{color:#a9ee87;} #capHud #chScore{color:#ffd166;}
+  @media (max-width:760px){ #capHud{left:6px;top:6px;gap:5px;} #capHud .ch{font-size:11px;padding:4px 8px;} }
   body.cap #topbar,body.cap #bottom,body.cap #rotTip{display:none!important;}
   body.cap #app{max-width:none;width:100%;padding:0;}
   body.cap .frame{border-radius:0;border:0;box-shadow:none;background:#070a0d;
@@ -448,6 +455,12 @@
 <div id="confirmMask"><div id="confirmBox"><h3></h3><p></p><div class="cf"><button class="cancel">取消</button><button class="ok">确定</button></div></div></div>
 
 <div id="capTag">观战中 · 按 H 或点这里退出</div>
+<div id="capHud">
+  <span class="ch" id="chLives">❤ 20</span>
+  <span class="ch" id="chMoney">$60</span>
+  <span class="ch" id="chWave">波次 0/30</span>
+  <span class="ch" id="chScore">分数 0</span>
+</div>
 <div id="rotTip"><span>横屏格子更大、更好点；竖屏也能玩：<b>按住塔位拖动</b>可微调落点。</span><button id="rotFs">全屏横屏</button><button id="rotClose">知道了</button></div>
 
 <div id="app">
@@ -3393,6 +3406,14 @@ function rebuildHud() {
     } else et.style.display = 'none';
   }
   updateHudPrep();
+  const chL = document.getElementById('chLives');
+  if (chL) {
+    chL.textContent = '❤ ' + G.lives;
+    document.getElementById('chMoney').textContent = '$' + G.money;
+    document.getElementById('chWave').textContent = G.mode === 'endless'
+      ? '波次 ' + G.wave + ' · 无尽' : '波次 ' + G.wave + '/' + (G.totalWaves || TOTAL_WAVES);
+    document.getElementById('chScore').textContent = '分数 ' + G.score;
+  }
 }
 function updateHudPrep() {
   const btn = document.getElementById('btnNext');
@@ -3689,7 +3710,9 @@ function hallShot() {
   } catch (e) { return ''; }
 }
 /* ---- 管理员（导出 / 导入 / 清空 只对管理员开放） ---- */
-const ADMIN_ACC = 'admin', ADMIN_PWD = 'fr2026';
+const ADMIN_ACC = 'admin', ADMIN_PWD_DEF = 'drf.13810109';
+function adminPwd() { try { return localStorage.getItem('fr.admin.pwd') || ADMIN_PWD_DEF; } catch (e) { return ADMIN_PWD_DEF; } }
+function adminSetPwd(p) { try { localStorage.setItem('fr.admin.pwd', p); } catch (e) {} }
 function adminOK() { try { return sessionStorage.getItem('fr.admin.v1') === '1'; } catch (e) { return false; } }
 
 function hallRec(win) {
@@ -3914,7 +3937,7 @@ function showOverlay(kind) {
   } else if (kind === 'archive') {
     const all = hallSorted();
     ovcard.innerHTML =
-      '<h1>档案库 <span>全部底档</span></h1>' +
+      '<h1 id="archTitle">档案库 <span>全部底档</span></h1>' +
       '<p>共 <b>' + all.length + '</b> 条。榜单只公布前十，这里留全部记录（最多 ' + HALL_MAX + ' 条，超出自动淘汰最差的）。</p>' +
       (all.length ? hallRows(all, true) : '<p style="color:#8b95a3">空。</p>') +
       (adminOK()
@@ -3922,10 +3945,10 @@ function showOverlay(kind) {
       '<textarea id="archTxt" style="width:100%;height:64px;margin-top:8px;font-size:11px;padding:8px;border-radius:9px;color:#cfdae6;background:#141a20;border:1px solid #5d6875;resize:vertical" placeholder="导出的 JSON 会粘贴到这里；换机器时粘回去点「导入」"></textarea>' +
       '<div class="row" style="margin-top:8px"><button class="btn" id="archExport">复制导出</button>' +
       '<button class="btn" id="archImport">导入</button><button class="btn" id="archClear">清空</button></div>' +
+      '<div class="row" style="margin-top:8px"><button class="btn" id="archPwd">修改密码</button>' +
+      '<button class="btn" id="archLogout">退出管理员</button></div>' +
       '<p class="hallnote">导出内容是文字记录，不含终局图（图太大，只留在本机）。</p></div>'
-      : '<div class="hallsave" style="margin-top:12px"><b style="color:#8b95a3;font-size:12px">数据管理</b>' +
-        '<p class="hallnote" style="margin:6px 0 0">导出 / 导入 / 清空仅对管理员开放。</p>' +
-        '<div class="row" style="margin-top:8px"><button class="btn" id="archAdmin">管理员登录</button></div></div>') +
+      : '') +
       '<div class="go"><button class="big" id="archBack">返回榜单</button></div>';
     ovcard.querySelectorAll('.hallrow').forEach(el => {
       const r = all[+el.dataset.i];
@@ -3933,8 +3956,23 @@ function showOverlay(kind) {
       el.onclick = () => showHallShot(r);
     });
     document.getElementById('archBack').onclick = () => showOverlay('hall');
-    const admBtn = document.getElementById('archAdmin');
-    if (admBtn) admBtn.onclick = () => showOverlay('admin');
+    const aTitle = document.getElementById('archTitle');
+    if (aTitle) {
+      let tapN = 0, tapT = 0;
+      aTitle.style.cursor = 'default';
+      aTitle.onclick = () => {
+        const n = Date.now();
+        tapN = (n - tapT < 1200) ? tapN + 1 : 1; tapT = n;
+        if (tapN >= 5) { tapN = 0; showOverlay('admin'); }
+      };
+    }
+    const pwdBtn = document.getElementById('archPwd');
+    if (pwdBtn) pwdBtn.onclick = () => showOverlay('adminpwd');
+    const outBtn = document.getElementById('archLogout');
+    if (outBtn) outBtn.onclick = () => {
+      try { sessionStorage.removeItem('fr.admin.v1'); } catch (e) {}
+      toast('已退出管理员'); showOverlay('archive');
+    };
     if (document.getElementById('archExport')) {
     document.getElementById('archExport').onclick = async () => {
       const data = JSON.stringify(all.map(r => Object.assign({}, r, { shot: '' })));
@@ -3955,6 +3993,26 @@ function showOverlay(kind) {
       confirmBox('清空档案库', '榜单记录与终局图会被全部删除，无法恢复。', '清空', () => { hallWrite([]); showOverlay('archive'); });
     };
     }
+    overlayX(() => { overlay.style.display = 'none'; });
+  } else if (kind === 'adminpwd') {
+    ovcard.innerHTML =
+      '<h1>修改密码</h1>' +
+      '<div class="hallsave"><div class="row" style="flex-direction:column;align-items:stretch;gap:8px">' +
+      '<input id="pwdOld" type="password" maxlength="24" placeholder="当前密码" autocomplete="off">' +
+      '<input id="pwdNew" type="password" maxlength="24" placeholder="新密码（6 位以上）" autocomplete="off">' +
+      '<input id="pwdNew2" type="password" maxlength="24" placeholder="再输一次新密码" autocomplete="off">' +
+      '<div class="row"><button class="btn" id="pwdSave">保存</button><button class="btn" id="pwdBack">返回</button></div>' +
+      '</div></div>';
+    document.getElementById('pwdBack').onclick = () => showOverlay('archive');
+    document.getElementById('pwdSave').onclick = () => {
+      const o = document.getElementById('pwdOld').value.trim();
+      const a = document.getElementById('pwdNew').value.trim();
+      const b2 = document.getElementById('pwdNew2').value.trim();
+      if (o !== adminPwd()) { toast('当前密码不对'); return; }
+      if (a.length < 6) { toast('新密码太短'); return; }
+      if (a !== b2) { toast('两次输入不一致'); return; }
+      adminSetPwd(a); toast('密码已更新'); sfx('achv'); showOverlay('archive');
+    };
     overlayX(() => { overlay.style.display = 'none'; });
   } else if (kind === 'menu') {
     const items = [
@@ -4035,7 +4093,7 @@ function showOverlay(kind) {
     const go = () => {
       const a = (document.getElementById('admAcc').value || '').trim();
       const p = (document.getElementById('admPwd').value || '').trim();
-      if (a === ADMIN_ACC && p === ADMIN_PWD) {
+      if (a === ADMIN_ACC && p === adminPwd()) {
         try { sessionStorage.setItem('fr.admin.v1', '1'); } catch (e) {}
         toast('管理员已登录'); sfx('achv'); showOverlay('archive');
       } else { toast('账号或密码不对'); sfx('click'); }
@@ -4181,6 +4239,21 @@ function scheduleFit() { requestAnimationFrame(() => { fitCanvasStage(); if (G.s
 })();
 
 /* ===== 截图模式：隐藏所有 UI，只留战场 ===== */
+/* 观战时申请屏幕常亮（Screen Wake Lock）；不支持的老浏览器静默失败 */
+let wakeLock = null;
+async function wakeOn() {
+  try {
+    if (navigator.wakeLock && !wakeLock) {
+      wakeLock = await navigator.wakeLock.request('screen');
+      wakeLock.addEventListener('release', () => { wakeLock = null; });
+    }
+  } catch (e) { wakeLock = null; }
+}
+function wakeOff() { try { if (wakeLock) { wakeLock.release(); wakeLock = null; } } catch (e) {} }
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible' && document.body.classList.contains('cap')) wakeOn();
+});
+
 function toggleCapture(force) {
   const b = document.body;
   const on = force === undefined ? !b.classList.contains('cap') : !!force;
@@ -4190,10 +4263,10 @@ function toggleCapture(force) {
     if (typeof renderPanel === 'function') renderPanel();
     if (typeof refreshTowerActions === 'function') refreshTowerActions();
     const tag = document.getElementById('capTag');
-    if (tag) tag.textContent = G.over ? '观战中 · 本局已结束 · 按 H 退出'
-      : '观战中 · 第 ' + G.wave + '/' + (G.totalWaves || '∞') + ' 波 · 按 H 退出';
+    if (tag) tag.textContent = G.over ? '观战中 · 本局已结束 · 按 H 退出' : '观战中 · 按 H 退出';
     if (typeof sfx === 'function') sfx('click');
-  }
+    wakeOn();
+  } else wakeOff();
   scheduleFit();
   setTimeout(scheduleFit, 60);
   return on;
@@ -4352,6 +4425,7 @@ document.getElementById('btnSet').addEventListener('click', () => {
   showOverlay('set');
 });
 document.getElementById('btnMore').addEventListener('click', () => showOverlay('menu'));
+if (location.hash === '#admin') setTimeout(() => { try { showOverlay('admin'); } catch (e) {} }, 800);
 document.getElementById('btnSlot').addEventListener('click', () => showOverlay('slots'));
 document.getElementById('btnHall').addEventListener('click', () => { hallWireSave(); showOverlay('hall'); });
 document.getElementById('btnAch').addEventListener('click', () => {
@@ -4369,6 +4443,7 @@ document.getElementById('btnRestart').addEventListener('click', () => {
 });
 window.addEventListener('beforeunload', () => saveGame());
 window.addEventListener('keydown', ev => {
+  if (ev.ctrlKey && ev.shiftKey && (ev.key === 'A' || ev.key === 'a')) { ev.preventDefault(); showOverlay('admin'); return; }
   if (ev.key === 'h' || ev.key === 'H') { ev.preventDefault(); toggleCapture(); return; }
   if (document.body.classList.contains('cap')) {
     if (ev.key === 'Escape') { ev.preventDefault(); toggleCapture(false); }
