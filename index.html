@@ -3803,7 +3803,12 @@ function hallShot(maxW) {
   } catch (e) { return ''; }
 }
 /* ---- 在线榜单（配置了服务器地址就走后端，否则用本机存档） ---- */
-function apiBase() { return (CFG.api || '').trim().replace(/\/+$/, ''); }
+/* 官方榜单服务器：部署好填这里，玩家端什么都不用填；玩家在设置里填了就以他的为准，填空 = 只存本机 */
+const DEFAULT_API = '';
+function apiBase() {
+  const v = (CFG.api == null) ? DEFAULT_API : CFG.api;
+  return String(v).trim().replace(/\/+$/, '');
+}
 async function apiJson(path, opt) {
   const base = apiBase(); if (!base) return null;
   const r = await fetch(base + path, Object.assign({
@@ -4687,9 +4692,11 @@ function showOverlay(kind) {
       '<div class="setrow"><span>音效</span><input id="cSfx" type="range" min="0" max="100" value="' + Math.round(CFG.sfx * 100) + '"><em id="cSfxV">' + Math.round(CFG.sfx * 100) + '</em></div>' +
       '<div class="setrow"><span>粒子</span><button class="switch ' + (CFG.particles ? 'on' : '') + '" id="cPar">' + (CFG.particles ? '开' : '关') + '</button><em style="width:auto">爆炸与火花特效</em></div>' +
       '<div class="setrow"><span>屏幕</span><button class="switch" id="cFs">全屏横屏</button><button class="switch" id="cFsExit">退出全屏</button><em style="width:auto">iPhone 点「分享 → 添加到主屏幕」，从图标打开即全屏</em></div>' +
-      '<div class="setrow" style="margin-top:18px;align-items:center"><span>榜单</span><input id="cApi" type="url" placeholder="https://你的域名" value="' + (CFG.api || '') + '" style="flex:1;min-width:0;font-size:12px;padding:7px 9px;border-radius:8px;background:#141a20;border:1px solid #5d6875;color:#cfdae6">' +
+      '<div class="setrow" style="margin-top:18px;align-items:center"><span>榜单</span><input id="cApi" type="url" placeholder="https://你的域名" value="' + ((CFG.api == null ? DEFAULT_API : CFG.api) || '') + '" style="flex:1;min-width:0;font-size:12px;padding:7px 9px;border-radius:8px;background:#141a20;border:1px solid #5d6875;color:#cfdae6">' +
       '<button class="switch" id="cApiSave">连通</button></div>' +
-      '<div class="setrow"><span></span><em style="width:auto">留空＝只存本机；填服务器地址后全服共用一份榜单</em></div>' +
+      '<div class="setrow"><span></span><em style="width:auto">' + (CFG.api == null && DEFAULT_API
+        ? '已默认连官方榜单，改成别的地址可换服；清空＝只存本机'
+        : '留空＝只存本机；填服务器地址后全服共用一份榜单') + '</em></div>' +
       '<div class="setrow" style="margin-top:12px"><span>存档</span><button class="switch" id="cClearSave">清空存档</button><button class="switch" id="cClearAch">清空成就</button></div>' +
       '<div class="go"><button class="big" id="cClose">完成</button></div>';
     const cm = document.getElementById('cMusic'), cs = document.getElementById('cSfx');
