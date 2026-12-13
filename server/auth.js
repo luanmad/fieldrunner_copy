@@ -400,6 +400,7 @@ module.exports = function setup(ctx) {
       if (!(u.status | 0)) { rec(u.id, acc, ip, 0); return fail(res, '账号已被禁用，请联系管理员', 403), true; }
       rec(u.id, acc, ip, 1);
       db.prepare('UPDATE users SET last_login = ?, updated = ? WHERE id = ?').run(now(), now(), u.id);
+      u.last_login = now();
       const sess = issueSession(res, u, req);
       audit(ip, 'user-login', true, u.name);
       return json(res, Object.assign({ ok: true, user: pubUser(u) }, sess)), true;
@@ -522,7 +523,7 @@ module.exports = function setup(ctx) {
         if (pwd.length < 8) return fail(res, '初始密码至少 8 位');
         if (db.prepare('SELECT 1 FROM users WHERE email_norm = ?').get(email)) return fail(res, '这个邮箱已经注册过了', 409);
         if (db.prepare('SELECT 1 FROM users WHERE name = ?').get(name)) return fail(res, '这个名号已经有人用了', 409);
-        const r = db.prepare('INSERT INTO users(name,email,email_norm,pwd,profile,status,must_change,role,created,updated) VALUES(?,?,?,?,?,1,1,?,?,?)')
+        const r = db.prepare('INSERT INTO users(name,email,email_norm,pwd,profile,status,must_change,role,created,updated) VALUES(?,?,?,?,?,1,0,?,?,?)')
           .run(name, email, email, hashPwd(pwd), '{}', b.role === 'admin' ? 'admin' : 'user', now(), now());
         audit(ip, 'admin:user-create', true, name + '/' + email);
         return json(res, { ok: true, id: Number(r.lastInsertRowid) }), true;
@@ -533,7 +534,7 @@ module.exports = function setup(ctx) {
         const pwd = String(b.pwd || '');
         if (pwd.length < 8) return fail(res, '新密码至少 8 位');
         if (!userById(id)) return fail(res, '账号不存在', 404);
-        db.prepare('UPDATE users SET pwd = ?, must_change = 1, updated = ? WHERE id = ?').run(hashPwd(pwd), now(), id);
+        db.prepare('UPDATE users SET pwd = ?, must_change = 0, updated = ? WHERE id = ?').run(hashPwd(pwd), now(), id);
         db.prepare('UPDATE auth_session SET revoked = 1 WHERE uid = ?').run(id);
         db.prepare('DELETE FROM login_attempt WHERE uid = ?').run(id);           // 重置同时解锁
         audit(ip, 'admin:user-reset-password', true, 'uid=' + id);

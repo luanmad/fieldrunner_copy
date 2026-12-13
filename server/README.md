@@ -46,7 +46,7 @@ node server.js
 - 会话：access(15 分钟) + refresh(7 天) 双 JWT（HS256，密钥存 `settings.jwt_secret` 自动生成）；refresh 落 `auth_session` 可吊销，用一次轮换一次。Cookie 走 `HttpOnly + SameSite=Strict`，同时响应体回 token，跨域前端用 `Authorization: Bearer`。
 - 锁定：5 次失败锁 15 分钟，10 次锁 24 小时；后台重置密码或「解锁」会清空失败记录。
 - 限流：发码同邮箱 60 秒 1 次 / 1 小时 5 次 / 同 IP 1 小时 20 次；登录取同 IP 60 秒 10 次；注册 1 小时 10 次。
-- 初始密码：后台建号与后台重置密码都会置 `mustChange=1`，此时除 `/api/auth/me|change-password|logout|refresh|profile` 外一律 403。
+- 初始密码：后台建号/重置密码**不再**要求首次登录改密（`mustChange` 恒为 0）；改密仍可在游戏账号面板自助完成。
 - 注册开关：`settings.feature_register`（`1` 开放）。关了注册但老账号照常登录。
 
 | 方法 | 路径 | 说明 |
@@ -63,7 +63,7 @@ node server.js
 | POST | `/api/auth/password/request` | 找回：同 `email-code`，`scene=reset` |
 | POST | `/api/auth/password/reset` | `email` + `code` + `pwd`，成功直接登录 |
 | GET | `/api/admin/users` | 后台账号列表（`kw`/`status` 过滤，含 24h 失败数） |
-| POST | `/api/admin/users` | 后台建号（初始密码 ≥8 位，`mustChange=1`） |
+| POST | `/api/admin/users` | 后台建号（初始密码 ≥8 位，可直接登录） |
 | POST | `/api/admin/users/:id/password` | 后台重置密码（同时解锁） |
 | PATCH | `/api/admin/users/:id` | `status` 启用禁用 / `role` / `unlock` 解锁 |
 
