@@ -6,8 +6,8 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-<meta name="apple-mobile-web-app-title" content="坚守阵地">
-<title>Fieldrunners 复刻版</title>
+<meta name="apple-mobile-web-app-title" content="坚守阵地复刻版">
+<title>坚守阵地复刻版</title>
 <style>
   :root{
     --orange:#ff8a2b; --orange2:#ffb45f; --gold:#ffd166;
@@ -234,6 +234,17 @@
   .slotrow .sinfo b{font-size:13px;color:#f2f7fc;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
   .slotrow .sinfo span{font-size:10.5px;color:#8b95a3;font-weight:600;}
   .btn.sm{padding:5px 9px;font-size:11.5px;}
+  .sw{display:inline-flex;align-items:center;gap:5px;cursor:pointer;user-select:none;flex:none;}
+  .sw input{display:none;}
+  .sw span{width:34px;height:19px;border-radius:99px;background:rgba(255,255,255,.15);position:relative;
+    transition:background .18s;border:1px solid rgba(255,255,255,.12);flex:none;}
+  .sw span::after{content:'';position:absolute;top:2px;left:2px;width:13px;height:13px;border-radius:50%;
+    background:#dfe7ef;transition:left .18s;}
+  .sw em{font-style:normal;font-size:10px;color:#8b95a3;font-weight:800;}
+  .sw input:checked+span{background:linear-gradient(180deg,#9d6bff,#6c3ed6);border-color:#b58bff;}
+  .sw input:checked+span::after{left:17px;background:#fff;}
+  .sw input:checked~em{color:#c9a4ff;}
+  .sw input:disabled+span{opacity:.5;}
   .htag{display:inline-block;margin-left:4px;padding:1px 5px;border-radius:5px;font-style:normal;
     font-size:9.5px;font-weight:800;letter-spacing:.2px;vertical-align:1px;
     background:rgba(255,255,255,.1);color:#cfdae6;border:1px solid rgba(255,255,255,.16);}
@@ -301,7 +312,7 @@
   .sk.aim{border-color:#fff0a8;background:linear-gradient(180deg,rgba(120,80,20,.95),rgba(60,36,8,.95));}
   .sk.off{opacity:.62;cursor:not-allowed;}
   .sk.off i{color:#ff8f7a;}
-  @media (max-width:760px){ #toast{bottom:68px;} #skillbar{right:6px;bottom:6px;gap:6px;} .sk{width:54px;height:54px;font-size:10px;border-radius:10px;gap:2px;} .sk b{font-size:12px;} .sk i{font-size:10.5px;} }
+  @media (max-width:760px){ #toast{top:64px;} #skillbar{right:6px;bottom:6px;gap:6px;} .sk{width:54px;height:54px;font-size:10px;border-radius:10px;gap:2px;} .sk b{font-size:12px;} .sk i{font-size:10.5px;} }
   @media (orientation:landscape) and (max-height:560px){ #skillbar{right:5px;bottom:5px;gap:5px;} .sk{width:48px;height:48px;border-radius:9px;gap:2px;} .sk b{font-size:11.5px;} .sk i{font-size:10px;} }
   body.cap #skillbar{display:none;}
 
@@ -329,7 +340,7 @@
   body.cap #overTag,body.cap #toast,body.cap #pauseTag,body.cap #confirmMask{display:none!important;}
   body.cap{cursor:default;}
 
-  #toast{position:absolute;left:50%;bottom:18px;transform:translateX(-50%);z-index:200;
+  #toast{position:absolute;left:50%;top:14px;bottom:auto;transform:translateX(-50%);z-index:260;
     background:rgba(17,22,28,.96);border:1px solid #6d4a2b;color:#ffbe83;
     font-size:13px;line-height:1.35;padding:9px 16px;border-radius:14px;opacity:0;transition:.25s;pointer-events:none;
     box-shadow:0 8px 20px rgba(0,0,0,.5);max-width:min(74%,400px);white-space:normal;text-align:center;
@@ -474,10 +485,14 @@
     #panel .t{font-size:11px;}
     .keyhint{display:none;}
   }
+
+#wavebox b.capfull{color:#ff9a5a}
+
+.upk{font-size:11px;color:#ffb27a;margin-left:6px;opacity:.9}
 </style>
 </head>
 <body>
-<img id="atlasSrc" src="./assets/sprite-atlas.png" alt="" style="position:absolute;width:0;height:0;opacity:0;pointer-events:none">
+<img id="atlasSrc" src="./assets/sprite-atlas.png" alt="" style="display:none" crossorigin="anonymous">
 
 <div id="confirmMask"><div id="confirmBox"><h3></h3><p></p><div class="cf"><button class="cancel">取消</button><button class="ok">确定</button></div></div></div>
 
@@ -544,7 +559,7 @@
 
 <script>
 /* =========================================================
-   Fieldrunners 复刻版 · v3（单位贴图 + 原版炮塔）
+   坚守阵地复刻版 · v3（单位贴图 + 原版炮塔）
    纯原生 Canvas 2D + 无第三方依赖，单文件可运行
    ========================================================= */
 const TILE = 48, COLS = 20, ROWS = 12;
@@ -566,15 +581,53 @@ const MAPS = {
     entrances:[[0,6]], obstacles:[[3,2],[3,3],[3,4],[6,6],[6,7],[7,2],[9,3],[9,4],[10,9],[12,2],[12,3],[14,5],[14,6],[15,9],[16,3],[16,4]] }
 };
 const MAP_KEYS = Object.keys(MAPS);
+/* ---------- 本机进度分区：游客与每个账号各存一份 ---------- */
+function readAcctRaw() {
+  try { return JSON.parse(localStorage.getItem('fr.acct.v1') || 'null'); } catch (e) { return null; }
+}
+function acctPid(a) { return (a && a.token && a.name) ? 'u.' + encodeURIComponent(String(a.name).toLowerCase()) : 'guest'; }
+function curPid() { return acctPid(readAcctRaw()); }
+function lsKey(base) { return base + '.' + curPid(); }
+function lsGet(base) { try { return localStorage.getItem(lsKey(base)); } catch (e) { return null; } }
+function lsSet(base, v) { try { localStorage.setItem(lsKey(base), v); } catch (e) {} }
+function lsDel(base) { try { localStorage.removeItem(lsKey(base)); } catch (e) {} }
+/* 旧版这些数据是全设备共用一个 key，谁登录都看得见；首次升级时按“是否确实属于当前账号”归属 */
+function migrateLocalProgress() {
+  if (localStorage.getItem('fr.ns.v1')) return;
+  let who = '';
+  try { who = (localStorage.getItem('fr.player.v1') || '').trim(); } catch (e) {}
+  const a = readAcctRaw();
+  let target = 'guest';
+  if (a && a.token && a.name) {
+    const nick = (a.profile && a.profile.nick) || '';
+    if (who && (who === a.name || who === nick)) target = acctPid(a);
+  }
+  ['fr.ach.v1', 'fr.stars.v1', 'fr.save.v1', 'fr.slots.v1', 'fr_best', 'fr_endless_best'].forEach(k => {
+    let v = null;
+    try { v = localStorage.getItem(k); } catch (e) {}
+    if (v == null) return;
+    try { if (localStorage.getItem(k + '.' + target) == null) localStorage.setItem(k + '.' + target, v); } catch (e) {}
+    try { localStorage.removeItem(k); } catch (e) {}
+  });
+  try { localStorage.setItem('fr.ns.v1', '1'); } catch (e) {}
+}
+migrateLocalProgress();
+/* 账号切换后重新读取本机进度（成就 / 星级 / 存档 / 最高分） */
+function reloadProgress() {
+  try { ACH = JSON.parse(lsGet('fr.ach.v1') || '{}') || {}; } catch (e) { ACH = {}; }
+  if (!MAPS[SEL.map] || mapLocked(SEL.map)) SEL.map = MAP_KEYS.filter(k => !mapLocked(k)).pop() || 'grasslands';
+  try { saveSel(); } catch (e) {}
+}
+
 /* 关卡推进：累计星数解锁下一张图 */
 const MAP_UNLOCK = { grasslands: 0, crossroads: 3, drylands: 6, skyway: 9 };
-function getStars() { try { return JSON.parse(localStorage.getItem('fr.stars.v1') || '{}') || {}; } catch (e) { return {}; } }
+function getStars() { try { return JSON.parse(lsGet('fr.stars.v1') || '{}') || {}; } catch (e) { return {}; } }
 function totalStars() { const st = getStars(); return MAP_KEYS.reduce((a, k) => a + (st[k] || 0), 0); }
 function mapStars(k) { return getStars()[k] || 0; }
 function mapLocked(k) { return totalStars() < (MAP_UNLOCK[k] || 0); }
 function saveStars(mapKey, n) {
   const st = getStars();
-  if ((st[mapKey] || 0) < n) { st[mapKey] = n; try { localStorage.setItem('fr.stars.v1', JSON.stringify(st)); } catch (e) {} }
+  if ((st[mapKey] || 0) < n) { st[mapKey] = n; lsSet('fr.stars.v1', JSON.stringify(st)); }
 }
 
 /* ---------- 三档难度 ---------- */
@@ -601,6 +654,7 @@ function applyMut(g) {
   const m = MUTS[g.mut] ? g.mut : 'none';
   g.mut = m;
   g.towerCap = m === 'cap' ? 12 : 0;
+  // 百关长征不设塔位上限：靠布局（把路折长）+ 火力结构，而不是靠数量堆
   g.banned = m === 'noheavy' ? ['tesla', 'mortar', 'laser'] : [];
   g.timeLimit = m === 'timer' ? 360 : 0;
   if (g.timeLimit && g.timeLeft == null) g.timeLeft = g.timeLimit;
@@ -639,13 +693,14 @@ const ACHS = [
   { id:'rank1',     name:'PK 榜霸主', desc:'登顶 PK 榜第一名' }
 ];
 let ACH = {};
-try { ACH = JSON.parse(localStorage.getItem('fr.ach.v1') || '{}') || {}; } catch (e) { ACH = {}; }
-function saveAch() { try { localStorage.setItem('fr.ach.v1', JSON.stringify(ACH)); } catch (e) {} }
+try { ACH = JSON.parse(lsGet('fr.ach.v1') || '{}') || {}; } catch (e) { ACH = {}; }
+function saveAch() { lsSet('fr.ach.v1', JSON.stringify(ACH)); }
 function unlockAch(id) {
   if (ACH[id]) return;
   const a = ACHS.find(x => x.id === id);
   if (!a) return;
   ACH[id] = Date.now(); saveAch();
+  tel('ach', a.name);
   toast('成就解锁 · ' + a.name);
   sfx('achv');
 }
@@ -711,6 +766,24 @@ function drawSpriteFoot(key, cx, footY, mul, opt) {
   return z;
 }
 
+/* 空中单位：只做螺旋桨转动 —— 两帧对齐绘制，机身不位移 */
+function drawSpriteOsc(d, key, cx, footY, mul, opt) {
+  const s = SPR_META[key];
+  if (!s || !ATLAS.complete || !ATLAS.naturalWidth) return null;
+  const z = sprSize(key, mul);
+  const k = z.w / s.w;
+  const o = (d.oscOff && d.oscOff[key]) || [0, 0];
+  const x = cx - z.w / 2 + o[0] * k, y = footY - z.h + o[1] * k;
+  const g = opt && opt.g ? opt.g : ctx;
+  g.save();
+  if (opt && opt.alpha != null) g.globalAlpha = opt.alpha;
+  if (opt && opt.flip) {
+    g.translate(cx, 0); g.scale(-1, 1);
+    g.drawImage(ATLAS, s.x, s.y, s.w, s.h, -(x - cx) - z.w, y, z.w, z.h);
+  } else g.drawImage(ATLAS, s.x, s.y, s.w, s.h, x, y, z.w, z.h);
+  g.restore();
+  return z;
+}
 const cv = document.getElementById('cv');
 cv.width = W * DPR; cv.height = H * DPR;
 const ctx = cv.getContext('2d');
@@ -718,67 +791,98 @@ const toastEl = document.getElementById('toast');
 
 /* ---------- 塔数据 ---------- */
 const TOWERS = {
-  gatling: { key:'gatling', name:'加特林', cost:5, upCost:4,
+  gatling: { key:'gatling', name:'加特林', cost:5, upCost:4, airMul:0.35, airHit:0.60,
     dmg:[8,12,16], cd:0.25, rangeT:2.5, kind:'bullet', accent:'#c9d5e2', sprTower:'gatlingTop',
-    desc:'高频单体，最便宜的“墙”，前期主力、后期占位。' },
-  goo: { key:'goo', name:'黏液', cost:10, upCost:5,
+    desc:'高频单体，最便宜的“墙”，前期主力；打空中只有 35% 威力且命中率 60%。' },
+  goo: { key:'goo', name:'黏液', cost:10, upCost:5, airMul:0,
     slow:[0.34,0.46,0.58], cd:0.70, dur:2.0, rangeT:2.5, kind:'slow', accent:'#8ce06a', sprTower:'gooTop', sprScale:0.88, bright:1.12, muzzle:[-0.33,-0.04], iconZoom:1.06,
     puddleR:[15,18,21], puddleLife:2.6,
     desc:'不造成伤害，直接糊在被打中的那一只身上减速，地面不留痕迹；没被喷到的照常跑。升级提高减速幅度与持续时间。' },
-  missile: { key:'missile', name:'导弹', cost:20, upCost:15,
+  missile: { key:'missile', name:'导弹', cost:20, upCost:15, airMul:1.00, airHit:1.00,
     dmg:[55,90,130], splashDmg:[28,45,70], splashR:56, cd:1.1, rangeT:3.5,
     kind:'projectile', accent:'#ff7a4d', sprTower:'missileTop', sprScale:0.92, bright:1.08, sprRot:1.571, muzzle:[0,0.23], iconZoom:1.06,
     desc:'远程溅射，能打空中单位；直线飞行路径上的核心输出。' },
-  flame: { key:'flame', name:'火焰', cost:50, upCost:40,
-    dmg:[22,36,52], cd:0.35, rangeT:2.0, kind:'flame', accent:'#ffb03a', sprTower:'flameTop', sprScale:0.90, bright:1.12, muzzle:[-0.42,0], iconFilter:'brightness(1.16) saturate(1.05)',
-    desc:'短程范围灼烧，专治密集地面队列。' },
-  tesla: { key:'tesla', name:'电磁', cost:70, upCost:50,
-    dmg:[220,360,520], cd:0.85, rangeT:2.5, kind:'chain', accent:'#79d4ff', sprTower:'teslaTop', sprScale:0.80, iconFilter:'brightness(1.12)', iconZoom:0.90,
-    desc:'单体高伤并连锁第二目标，Classic 模式唯一的重火力。' },
-  frost: { key:'frost', name:'冰霜', cost:80, upCost:65,
-    dmg:[8,13,19], freeze:[0.45,0.58,0.70], freezeDur:1.7, cd:1.35, rangeT:2.6, kind:'frost', accent:'#8fd8ff', sprTower:'frostTop', sprScale:0.96, bright:1.02, iconFilter:'brightness(1.04) saturate(1.15)',
+  flame: { key:'flame', name:'火焰', cost:42, upCost:32, airMul:0.45, airHit:1.00,
+    dmg:[26,42,60], cd:0.35, rangeT:2.0, kind:'flame', accent:'#ffb03a', sprTower:'flameTop', sprScale:0.90, bright:1.12, muzzle:[-0.42,0], iconFilter:'brightness(1.16) saturate(1.05)',
+    desc:'短程范围灼烧，专治密集地面队列；也能燎到空中，但只有 45% 威力。' },
+  tesla: { key:'tesla', name:'电磁', cost:92, upCost:70, airMul:0.60, airHit:1.00,
+    dmg:[195,320,455], cd:0.85, rangeT:2.5, kind:'chain', accent:'#79d4ff', sprTower:'teslaTop', sprScale:0.80, iconFilter:'brightness(1.12)', iconZoom:0.90,
+    desc:'单体高伤并连锁第二目标，Classic 的重火力；打空中不连锁，威力 60%。' },
+  frost: { key:'frost', name:'冰霜', cost:68, upCost:55, airMul:0.60, airHit:1.00,
+    dmg:[9,15,22], freeze:[0.45,0.58,0.70], freezeDur:1.7, cd:1.35, rangeT:2.6, kind:'frost', accent:'#8fd8ff', sprTower:'frostTop', sprScale:0.96, bright:1.02, iconFilter:'brightness(1.04) saturate(1.15)',
     desc:'冰柱命中单体强力减速 45%/58%/70%，只影响被打中的那只，同一队列其他人照常走。' },
-  mortar: { key:'mortar', name:'迫击炮', cost:120, upCost:90,
+  mortar: { key:'mortar', name:'迫击炮', cost:115, upCost:85, airMul:0.55, airHit:1.00,
     dmg:[300,480,700], splashR:92, cd:1.6, rangeT:[2.0,4.0], kind:'mortar', accent:'#b7a6ff', sprTower:'mortarTop', sprScale:0.92, bright:1.14, sprRot:-0.26, muzzle:[-0.185,0.048], iconFilter:'brightness(1.14)',
-    desc:'超大溅射、射程极远，但近距离打不到，怕贴脸。' },
-  laser: { key:'laser', name:'激光', cost:150, upCost:115,
-    dmg:[24,38,56], cd:0.12, rangeT:3.2, kind:'laser', accent:'#ff6b8a', sprTower:'laserTop', sprScale:0.80, iconFilter:'brightness(1.14)', bright:1.02, 
-    desc:'持续光束灼烧单体，无弹道、指哪打哪；单体 DPS 最高，但只能一次锁一个目标。' }
+    desc:'超大溅射、射程极远，地面第一群伤；近距离打不到。对空威力 55%、落点会偏、爆炸圈收窄，但每发都会炸。' },
+  laser: { key:'laser', name:'激光', cost:120, upCost:85, airMul:1.00, airHit:1.00,
+    dmg:[32,50,72], cd:0.12, rangeT:3.2, kind:'laser', accent:'#ff6b8a', sprTower:'laserTop', sprScale:0.80, iconFilter:'brightness(1.14)', bright:1.02, 
+    desc:'持续光束灼烧单体，无弹道、指哪打哪；单体 DPS 最高，但一次只锁一个目标。可打空中。' }
 };
+
+/* 塔栏顺序：按造价从低到高（含快捷键 1–8 的编号） */
+const TOWER_ORDER = Object.keys(TOWERS).sort((a, b) => TOWERS[a].cost - TOWERS[b].cost);
+
+/* 对空能力的文字描述（塔面板与提示共用） */
+function airLabel(def) {
+  const m = def.airMul == null ? 1 : def.airMul;
+  if (m <= 0) return '<span style="color:#e08b6a">打不到</span>';
+  const pct = Math.round(m * 100);
+  const hit = def.airHit == null ? 100 : Math.round(def.airHit * 100);
+  const word = pct >= 100 ? '强' : pct >= 55 ? '一般' : '弱';
+  const col = pct >= 100 ? '#8ad86f' : pct >= 55 ? '#ffd27a' : '#e0a86a';
+  return '<span style="color:' + col + '">' + word + ' · 威力 ' + pct + '%' +
+    (hit < 100 ? ' · 命中 ' + hit + '%' : '') + '</span>';
+}
+
+/* 性价比：单体 DPS/$，群伤塔附注折算系数（同一发能打到几只） */
+const GROUP_G = { missile:1.8, flame:2.2, tesla:1.35, mortar:2.3 };
+function valueLabel(t) {
+  const def = tdef(t);
+  if (def.kind === 'slow' || def.kind === 'frost') return '<span style="color:#8ce06a">控场为主 · 不按 DPS 计价</span>';
+  const per = (lvl(def.dmg, t) / def.cd) / Math.max(1, t.spent);
+  const g = GROUP_G[def.key] || 1;
+  return '<span style="color:#8ad86f">' + per.toFixed(1) + ' DPS/$</span>' + (g > 1 ? '（群体 ×' + g + '）' : '');
+}
+function valueLabelL1(def) {
+  if (def.kind === 'slow' || def.kind === 'frost') return '<span style="color:#8ce06a">控场为主</span>';
+  const per = (def.dmg[0] / def.cd) / Math.max(1, towerPrice(def.key));
+  const g = GROUP_G[def.key] || 1;
+  return '<span style="color:#8ad86f">' + per.toFixed(1) + ' DPS/$</span>' + (g > 1 ? '（群体 ×' + g + '）' : '');
+}
 
 /* ---------- 四级分支进化 ---------- */
 const BRANCHES = {
   gatling: {
-    storm:  { name:'双管风暴', cost:60,  desc:'射速更快、单发略低，贴身绞肉。', mul:{ dmg:1.25, cd:0.62 } },
-    sniper: { name:'哨戒重枪', cost:55,  desc:'射程更远、单发更重，守长直道。', mul:{ dmg:2.0, cd:1.35, rangeT:1.2 } }
+    storm:  { name:'双管风暴', cost:52,  desc:'射速更快、单发略低，贴身绞肉。', mul:{ dmg:1.25, cd:0.62 } },
+    sniper: { name:'哨戒重枪', cost:48,  desc:'射程更远、单发更重，守长直道。', mul:{ dmg:2.0, cd:1.35, rangeT:1.2 } }
   },
   goo: {
     acid:  { name:'强酸黏液', cost:45, desc:'减速更强，粘在目标身上更久。', mul:{ slow:1.18 }, set:{ dur:3.4 } },
     swamp: { name:'黏稠沼泽', cost:50, desc:'投掷更快、减速略弱，但粘得更久。', mul:{ cd:0.72, slow:0.92 }, set:{ dur:3.0 } },
   },
   missile: {
-    he: { name:'高爆弹头', cost:70, desc:'爆炸范围与溅射伤害大幅提升。', mul:{ splashDmg:1.9, splashR:1.3 } },
-    ap: { name:'穿甲弹',   cost:65, desc:'直击伤害翻倍，溅射收窄。', mul:{ dmg:1.9, splashR:0.65 } }
+    he: { name:'高爆弹头', cost:58, desc:'爆炸范围与溅射伤害大幅提升。', mul:{ splashDmg:1.9, splashR:1.3 } },
+    ap: { name:'穿甲弹',   cost:60, desc:'直击伤害翻倍，溅射收窄。', mul:{ dmg:1.9, splashR:0.65 } }
   },
   tesla: {
-    over: { name:'超载线圈', cost:90, desc:'单发电压大幅提高。', mul:{ dmg:1.55 } },
-    arc:  { name:'高压电弧', cost:85, desc:'放电更快，连锁更密。', mul:{ cd:0.62, dmg:0.92 } }
+    over: { name:'超载线圈', cost:78, desc:'单发电压大幅提高。', mul:{ dmg:1.55 } },
+    arc:  { name:'高压电弧', cost:74, desc:'放电更快，连锁更密。', mul:{ cd:0.62, dmg:0.92 } }
   },
   flame: {
-    napalm: { name:'凝固汽油', cost:70, desc:'灼烧更疼，火舌更长。', mul:{ dmg:1.6, rangeT:1.12 } },
-    long:   { name:'长焰喷嘴', cost:65, desc:'射程大幅拉长，单次伤害略低。', mul:{ rangeT:1.5, dmg:0.85 } }
+    napalm: { name:'凝固汽油', cost:62, desc:'灼烧更疼，火舌更长。', mul:{ dmg:1.6, rangeT:1.12 } },
+    long:   { name:'长焰喷嘴', cost:55, desc:'射程大幅拉长，伤害基本不减。', mul:{ rangeT:1.5, dmg:1.15 } }
   },
   mortar: {
-    heavy: { name:'重型榴弹', cost:130, desc:'爆炸半径与伤害再上一层。', mul:{ dmg:1.45, splashR:1.35, cd:1.15 } },
-    twin:  { name:'双联迫击炮', cost:120, desc:'装填减半，单发威力下降。', mul:{ cd:0.62, dmg:0.72 } }
+    heavy: { name:'重型榴弹', cost:115, desc:'爆炸半径与伤害再上一层。', mul:{ dmg:1.45, splashR:1.35, cd:1.15 } },
+    twin:  { name:'双联迫击炮', cost:105, desc:'装填减半，单发威力下降。', mul:{ cd:0.62, dmg:0.72 } }
   },
   frost: {
-    zero: { name:'绝对零度', cost:100, desc:'冻结更久，冰锥更疼。', mul:{ freeze:1.6, dmg:1.3 } },
-    wave: { name:'寒潮',     cost:95,  desc:'射程与出手频率提升。', mul:{ rangeT:1.35, cd:0.72 } }
+    zero: { name:'绝对零度', cost:85, desc:'冻结更久，冰锥更疼。', mul:{ freeze:1.6, dmg:1.3 } },
+    wave: { name:'寒潮',     cost:82,  desc:'射程与出手频率提升。', mul:{ rangeT:1.35, cd:0.72 } }
   },
   laser: {
-    cutter: { name:'熔切射线', cost:150, desc:'光束更狠，射程略短。', mul:{ dmg:1.7, rangeT:0.92 } },
-    rapid:  { name:'速射光棱', cost:140, desc:'脉冲更密，持续压制。', mul:{ cd:0.55, dmg:0.8 } }
+    cutter: { name:'熔切射线', cost:120, desc:'光束更狠，射程略短。', mul:{ dmg:1.7, rangeT:0.92 } },
+    rapid:  { name:'速射光棱', cost:112, desc:'脉冲更密，持续压制。', mul:{ cd:0.50, dmg:0.90 } }
   }
 };
 function tdef(t) { return t.def || TOWERS[t.key]; }
@@ -825,14 +929,14 @@ function evolveTower(t, bk) {
 const ENEMIES = {
   runner:   { key:'runner',  name:'步兵',    hp:30,   speed:62,  reward:2,  r:7,  dmgGate:1, air:false, color:'#e04b3a', frames:['runsoldier1','runsoldier2','runsoldier3','runsoldier4'], up:['soldierUp1','soldierUp2'], down:['soldierDown1','soldierDown2'], smul:0.86, native:'left' },
   trooper:  { key:'trooper', name:'重装兵',  hp:110,  speed:44,  reward:3,  r:9,  dmgGate:1, air:false, color:'#c03a2c', frames:['runbrute1','runbrute2','runbrute3','runbrute4'], up:['bruteUp1','bruteUp2'], down:['bruteDown1','bruteDown2'], smul:0.96, native:'left' },
-  moto:     { key:'moto',    name:'摩托',    hp:70,   speed:118, reward:3,  r:8,  dmgGate:1, air:false, color:'#e0a33a', frames:['moto1','moto2','moto3','moto4'], up:['motoUp'], down:['motoDown'], smul:1.12, native:'right' },
+  moto:     { key:'moto',    name:'摩托',    hp:150,  speed:118, reward:4,  r:8,  dmgGate:1, air:false, color:'#e0a33a', frames:['moto1','moto2','moto3','moto4'], up:['motoUp'], down:['motoDown'], smul:1.12, native:'right' },
   jeep:     { key:'jeep',    name:'吉普',    hp:260,  speed:76,  reward:5,  r:10, dmgGate:1, air:false, veh:true, slowRes:0.80, color:'#8fbf4a', frames:['jeep1','jeep2','jeep3','jeep4'], up:['jeepUp'], down:['jeepDown'], smul:1.32, native:'right' },
   tank:     { key:'tank',    name:'坦克',    hp:900,  speed:42,  reward:10, r:13, dmgGate:2, air:false, veh:true, slowRes:0.55, color:'#6d8a4f', frames:['tank'], up:['tankUp'], down:['tankDown'], smul:0.98, native:'right' },
   robot:    { key:'robot',   name:'巨型机甲',hp:2600, speed:30,  reward:25, r:16, dmgGate:5, air:false, slowRes:0.45, color:'#8a8f9a', frames:['mech1','mech2','mech3','mech4'], up:['mechUp1','mechUp2'], down:['mechDown1','mechDown2'], smul:0.9, native:'left' },
-  heli:     { key:'heli',    name:'轰炸机',  hp:180,  speed:88,  reward:4,  r:11, dmgGate:1, air:true,  color:'#5fb7e0', frames:['heli1','heli2','heli3','heli4'], smul:1.15, native:'right' },
+  heli:     { key:'heli',    name:'轰炸机',  hp:160,  speed:88,  reward:4,  r:11, dmgGate:1, air:true,  color:'#5fb7e0', frames:['heli1','heli4'], osc:['heli1','heli4'], oscOff:{heli4:[1,1]}, smul:1.15, native:'right' },
   boss:     { key:'boss',    name:'攻城堡垒', hp:3600, speed:26, reward:120, r:30, dmgGate:10, air:false, slowRes:0.45, color:'#9aa46a', frames:['boss'], up:['bossUp1','bossUp2'], down:['bossDown1','bossDown2'], smul:1.5, native:'right', boss:true },
-  blimp:    { key:'blimp',   name:'飞艇',    hp:1100, speed:42,  reward:12, r:15, dmgGate:3, air:true,  color:'#c8d2dd', frames:['blimp1','blimp2','blimp3','blimp4'], smul:1.0, native:'left' },
-  buggy:    { key:'buggy',   name:'EMP 干扰车', hp:200, speed:106, reward:6, r:10, dmgGate:1, air:false, veh:true, color:'#8fe8ff', frames:['buggy1','buggy2','buggy3','buggy4'], smul:1.02, native:'right', suicide:true },
+  blimp:    { key:'blimp',   name:'飞艇',    hp:950, speed:42,  reward:12, r:15, dmgGate:3, air:true,  color:'#c8d2dd', frames:['blimp1','blimp4'], osc:['blimp1','blimp4'], oscOff:{blimp4:[4,-8]}, smul:1.0, native:'left' },
+  buggy:    { key:'buggy',   name:'EMP 干扰车', hp:280, speed:106, reward:6, r:10, dmgGate:1, air:false, veh:true, color:'#8fe8ff', frames:['buggy1','buggy2','buggy3','buggy4'], smul:1.02, native:'right', suicide:true },
   shieldman:{ key:'shieldman', name:'护盾兵', hp:230, speed:46,  reward:7,  r:9,  dmgGate:1, air:false, color:'#5fe0d0', frames:['shieldman1','shieldman2','shieldman3','shieldman4'], up:['shieldmanUp1','shieldmanUp2'], down:['shieldmanDown1','shieldmanDown2'], smul:0.88, native:'left', shield:240 },
   medic:    { key:'medic',   name:'医疗兵',  hp:170,  speed:50,  reward:6,  r:9,  dmgGate:1, air:false, color:'#b9e6a0', frames:['medic1','medic2','medic3','medic4'], up:['medicUp1','medicUp2','medicUp3','medicUp4'], down:['medicDown1','medicDown2','medicDown3','medicDown4'], smul:0.88, native:'left', heal:true }
 };
@@ -860,6 +964,7 @@ function newGame(mapKey, diffKey, modeKey) {
   if (diffKey) SEL.diff = diffKey;
   if (modeKey) SEL.mode = modeKey;
   saveSel();
+  tel('game-start', MAPS[SEL.map].name + ' / ' + DIFFS[SEL.diff].name + ' / ' + MODES[SEL.mode].name);
   const diff = DIFFS[SEL.diff];
   G = {
     map: SEL.map, diff: SEL.diff, mode: SEL.mode, totalWaves: MODES[SEL.mode].waves,
@@ -900,11 +1005,11 @@ function snapData() {
 }
 function saveGame() {
   if (!G.started || G.over) return;
-  try { localStorage.setItem('fr.save.v1', JSON.stringify(snapData())); } catch (e) {}
+  lsSet('fr.save.v1', JSON.stringify(snapData()));
 }
 function loadGame() {
   let raw;
-  try { raw = localStorage.getItem('fr.save.v1'); } catch (e) { return false; }
+  raw = lsGet('fr.save.v1');
   if (!raw) return false;
   let data;
   try { data = JSON.parse(raw); } catch (e) { return false; }
@@ -947,37 +1052,41 @@ function loadData(data) {
   rebuildHud(); renderPanel(); syncToggles();
   return true;
 }
-function clearSave() { try { localStorage.removeItem('fr.save.v1'); } catch (e) {} }
+function clearSave() { lsDel('fr.save.v1'); }
 
 /* ---------- 命名存档（fr.slots.v1）：只在玩家输入名号时保存 ---------- */
-const SLOT_KEY = 'fr.slots.v1', SLOT_MAX = 8;
+const SLOT_BASE = 'fr.slots.v1', SLOT_MAX = 8;
 function slotAll() {
-  try { const a = JSON.parse(localStorage.getItem(SLOT_KEY) || '[]'); return Array.isArray(a) ? a : []; } catch (e) { return []; }
+  try { const a = JSON.parse(lsGet(SLOT_BASE) || '[]'); return Array.isArray(a) ? a : []; } catch (e) { return []; }
 }
-function slotWrite(a) { try { localStorage.setItem(SLOT_KEY, JSON.stringify(a.slice(0, SLOT_MAX))); } catch (e) {} }
-async function slotSave(rawName, pub) {
-  const name = (rawName || '').trim().slice(0, 8);
-  if (!name) { toast('没输入名号，不保存'); return null; }
+function slotWrite(a) { lsSet(SLOT_BASE, JSON.stringify(a.slice(0, SLOT_MAX))); }
+async function slotSave(rawName, pub, hallName, localOnly, allowOver) {
+  const name = (rawName || '').trim().slice(0, 255);
+  if (!name) { toast('没输入存档名，不保存'); return null; }
   if (!G.started) { toast('还没开局'); return null; }
-  if (G.over) { toast('这一局已经结束，存不了'); return null; }
+  if (G.over && !allowOver) { toast('这一局已经结束，存不了'); return null; }
+  const over = !!G.over;
   const shot = hallShot(480);
-  const hrec = Object.assign(hallRec(false), { shot, saved: 1, date: Date.now() });
+  const hrec = Object.assign(hallRec(false), { shot, date: Date.now() });
   const all = slotAll();
   const data = snapData();
-  const rec = { name, ts: Date.now(), data, shot, hrec };
+  const who = (acctOn() ? acctNick() : (hallName || '')).trim() || '无名氏';
+  const rec = { name, ts: Date.now(), data, shot, hrec, owner: acctOn() ? ACCT.name : '' };
+  if (over) rec.archived = true;
   const i = all.findIndex(x => x.name === name);
   if (i >= 0) all[i] = rec; else all.unshift(rec);
   slotWrite(all);
-  // 存档的画面与分数也进排行榜（同号仍只留更好的一局）
-  let rank = 0;
+  if (localOnly) { toast('已存本机「' + name + '」（没上榜）'); return rec; }
+  // 以玩家名字同步到 PK 榜（同名只留更好的一局）
+  let rank = 0, posted = false;
   try {
-    const up = await hallPush(name, hrec);
-    if (up && up.ok) { rank = up.rank || 0; await hallPull(); }
-    else rank = hallSubmit(name, hrec).rank;
-  } catch (e) { rank = hallSubmit(name, hrec).rank; }
+    const up = await hallPush(who, hrec);
+    if (up && up.ok) { rank = up.rank || 0; posted = true; await hallPull(); }
+    else { rank = hallSubmit(who, hrec).rank; posted = true; }
+  } catch (e) { rank = hallSubmit(who, hrec).rank; posted = true; }
   const arr = slotAll(), j = arr.findIndex(x => x.name === name);
-  if (j >= 0) { arr[j].rank = rank; arr[j].hrec = hrec; arr[j].shot = shot; slotWrite(arr); }
-  rec.rank = rank;
+  if (j >= 0) { arr[j].rank = rank; arr[j].hrec = hrec; arr[j].shot = shot; arr[j].hallName = who; slotWrite(arr); }
+  rec.rank = rank; rec.hallName = who; rec.posted = posted;
   // 账号玩家：同步到云端（可公开到接力档）
   let cloud = null;
   if (acctOn() && apiBase()) {
@@ -985,22 +1094,28 @@ async function slotSave(rawName, pub) {
       map: G.map, diff: G.diff, mode: G.mode, wave: G.wave || 0, score: Math.round(G.score) || 0,
       lives: G.lives, money: Math.round(G.money) || 0, ms: Math.round((G.playT || 0) * 1000),
       towers: G.towers.length, ts: Date.now()
-    }, shot, pub !== false);
+    }, shot, pub === true);
+    const a2 = slotAll(), k = a2.findIndex(x => x.name === name);
+    if (k >= 0) { a2[k].synced = !!(cloud && cloud.ok); a2[k].pub = !!(cloud && cloud.ok && rec.pub === true); slotWrite(a2); }
   }
-  if (cloud && cloud.ok) {
-    toast('已存档「' + name + '」' + (pub !== false ? ' · 已公开到接力档' : ' · 已同步云端') + (rank ? ' · 第 ' + rank + ' 名' : ''));
-  } else if (acctOn()) {
-    toast('已存本机；云端没同步上' + (rank ? ' · 榜上第 ' + rank + ' 名' : ''));
-  } else {
-    toast(rank ? '已存档「' + name + '」· 榜上第 ' + rank + ' 名' : '已存档「' + name + '」');
-  }
+  if (cloud && cloud.ok) toast('已存档「' + name + '」· 已同步云端 · 已上榜（' + who + '）');
+  else if (acctOn()) toast('已存档「' + name + '」· 云端没同步上' + (posted ? ' · 已上榜（' + who + '）' : ''));
+  else toast('已存档「' + name + '」' + (posted ? ' · 已上榜（' + who + '）' : ''));
   return rec;
+}
+function blessLives(relay) {
+  const mx = (DIFFS[G && G.diff] && DIFFS[G.diff].lives) || 20;
+  const half = Math.max(1, Math.floor(mx / 2));
+  if (relay) G.lives = Math.max(Number(G.lives) || 0, half);   // 接力：至少补到满级一半
+  else if (!(G.lives > 0)) G.lives = half;                     // 普通存档：0 血兜底
+  if (!(G.lives > 0)) G.lives = 1;
 }
 function slotLoad(i) {
   const all = slotAll(), rec = all[i];
   if (!rec) return false;
   overlay.style.display = 'none';
   if (!loadData(rec.data)) { toast('存档已损坏'); return false; }
+  blessLives(false);
   updateHudPrep(); ac(); musicStart();
   toast('已载入「' + rec.name + '」第 ' + (G.wave || 0) + ' 波');
   return true;
@@ -1082,7 +1197,8 @@ function tryPlace(c, r) {
   const def = TOWERS[G.placing];
   if (G.banned && G.banned.indexOf(def.key) >= 0) return toast('本局禁用 ' + def.name);
   if (G.towerCap && G.towers.length >= G.towerCap) return toast('本局限定 ' + G.towerCap + ' 座塔，先卖掉再建');
-  if (G.money < def.cost) return toast('资金不足');
+  const price = towerPrice(def.key);
+  if (G.money < price) return toast('资金不足（需要 $' + price + '）');
 
   const i = idx(c, r);
   blocked[i] = 1;
@@ -1091,16 +1207,20 @@ function tryPlace(c, r) {
     blocked[i] = 0;
     return toast('这样会把路完全堵死，敌人无路可走');
   }
-  G.money -= def.cost;
+  G.money -= price;
   const t = {
     key: def.key, c, r, x: c * TILE + TILE / 2, y: r * TILE + TILE / 2,
-    level: 1, cd: 0, spent: def.cost, angle: -Math.PI / 2, flash: 0, hits: 0
+    level: 1, cd: 0, spent: price, angle: -Math.PI / 2, flash: 0, hits: 0
   };
   G.towers.push(t);
   G.built = (G.built || 0) + 1;
   refreshPaths();
   rebuildHud(); renderPanel(); saveGame(); checkAch();
   sfx('place');
+  if (G.mode === 'hundred' && G.towers.length === UPK_FREE + 1 && !G.upkTold) {
+    G.upkTold = true;
+    toast('塔位已超 ' + UPK_FREE + ' 座，之后每多一座每波维护 -$' + (UPK_COST[G.diff] || 5) + '（HUD 有钱币旁提示）');
+  }
 }
 
 function upgradeTower(t) {
@@ -1133,9 +1253,10 @@ function buildWave(w) {
   const q = [];
   const boost = G.mode === 'hundred' ? Math.min(2.2, 1 + Math.max(0, w - 30) * 0.026) : 1;
   const cnt = DIFFS[G.diff].cnt * boost;
+  const airCnt = DIFFS[G.diff].cnt * Math.min(1.35, boost);   // 空中单位数量涨得更慢，靠质量与波次施压
   const spd = (G.mode === 'hundred' && w >= 31) ? 0.72 : 1;   // 后期压缩出兵间隔，别让单波拖太久
   const add = (type, n, gap) => {
-    const m = Math.max(1, Math.round(n * cnt));
+    const m = Math.max(1, Math.round(n * (ENEMIES[type].air ? airCnt : cnt)));
     for (let i = 0; i < m; i++) q.push({ type, gap: gap * spd });
   };
   add('runner', Math.min(34, 7 + Math.floor(w * 1.7)), 0.48);
@@ -1157,6 +1278,15 @@ function buildWave(w) {
   if (w >= 40) { add('jeep', Math.min(6, 1 + Math.floor((w - 40) / 8)), 0.7); add('heli', Math.min(5, 1 + Math.floor((w - 40) / 12)), 0.9); }
   if (w >= 60) { add('tank', Math.min(5, 1 + Math.floor((w - 60) / 10)), 1.0); add('robot', 1, 2.4); }
   if (w >= 80) { add('blimp', 2, 1.4); }
+  // 后期制空权：越往后飞行单位越多，逼玩家留防空点位
+  if (w >= 45) add('heli', Math.min(6, 1 + Math.floor((w - 45) / 9)), 0.62);
+  if (w >= 60) add('blimp', Math.min(4, 1 + Math.floor((w - 60) / 10)), 1.0);
+  // 空袭波：每 7 波一次，全体飞行单位直扑基地（无视迷宫）
+  if (w >= 35 && w % 7 === 0) {
+    const n = 2 + Math.floor((w - 35) / 18);
+    for (let i = 0; i < n; i++) q.push({ type: 'heli', gap: 0.7 });
+    q.push({ type: 'blimp', gap: 1.2 });
+  }
   return q;
 }
 
@@ -1173,17 +1303,27 @@ function startWave(early) {
   if (G.escortMode && G.wave % 2 === 1) spawnEscort();
   G.phase = 'wave';
   G.prep = PREP_TIME;
+  if (G.wave >= 35 && G.wave % 7 === 0) toast('空袭波：飞行单位直扑基地，地面塔打不到——靠导弹 / 冰霜 / 激光拦');
   const hasBoss = G.spawnQueue.some(q => q.type === 'boss');
   if (hasBoss) sfx('boss');
   G.banner = hasBoss
     ? { text: '第 ' + G.wave + ' 波 · BOSS 来袭', life: 2.2, max: 2.2, color: '#ff8a5a' }
     : { text: '第 ' + G.wave + ' 波 · 进攻', life: 1.6, max: 1.6 };
+  if (G.mode === 'hundred' && G.wave === 55) {
+    G.banner = { text: '第 55 波 · 敌方加装反应装甲', life: 3.2, max: 3.2, color: '#ff9a4a' };
+    toast('敌舰开始挂反应装甲：每次命中固定减伤，小口径速射塔（加特林/激光）会被压掉，换导弹 / 电磁 / 迫击炮这类重火力。', 7000);
+  }
   sfx('wave');
   rebuildHud(); renderPanel();
 }
 function endWave() {
-  const bonus = Math.round(BAL.bonusBase + G.wave * BAL.bonusPerWave);
-  G.money += bonus;
+  const bonus = waveBonus(G.wave);
+  const upk = upkeepOf();
+  G.money += bonus - upk;
+  if (upk > bonus) G.money = Math.max(0, G.money) ;
+  if (upk > 0) {
+    G.floats.push({ x: W * .5, y: H * .5, text: '维护 -$' + upk + ' / 补给 +$' + bonus, color: upk > bonus ? '#ff9f8e' : '#9fe870', life: 1.6, max: 1.6 });
+  }
   G.score += 100 + G.wave * 25;
   const endless = G.mode === 'endless';
   const goal = totalWaves();
@@ -1194,21 +1334,22 @@ function endWave() {
     if (G.lives >= DIFFS[G.diff].lives) unlockAch('no_leak');
     if (G.diff === 'hard') unlockAch('hard_win');
     if (G.mut && G.mut !== 'none') unlockAch('mut_win');
-    const best = Math.max(G.score, +(localStorage.getItem('fr_best') || 0));
-    localStorage.setItem('fr_best', best);
+    const best = Math.max(G.score, +(lsGet('fr_best') || 0));
+    lsSet('fr_best', best);
     const prevTotal = totalStars();
     const gotStar = starOf();
     saveStars(G.map, gotStar);
     const newTotal = totalStars();
     G._gotStars = gotStar;
     G._newUnlock = MAP_KEYS.filter(k => (MAP_UNLOCK[k] || 0) > prevTotal && (MAP_UNLOCK[k] || 0) <= newTotal);
+    tel('game-end', '通关 · 第 ' + G.wave + ' 波 · 分数 ' + Math.round(G.score));
     showOverlay('win'); sfx('win');
   }
   else {
     G.phase = 'prep'; G.prep = PREP_TIME; saveGame(); checkAch();
     if (endless) {
-      const bw = Math.max(G.wave, +(localStorage.getItem('fr_endless_best') || 0));
-      localStorage.setItem('fr_endless_best', bw);
+      const bw = Math.max(G.wave, +(lsGet('fr_endless_best') || 0));
+      lsSet('fr_endless_best', bw);
     }
     G.banner = { text: '波次清空 · +$' + bonus, life: 1.4, max: 1.4, color: '#a8f08a' };
     toast('第 ' + G.wave + ' 波结束，奖励 $' + bonus);
@@ -1220,12 +1361,40 @@ function endWave() {
 /* =========================================================
    敌人生成与移动
    ========================================================= */
+const DODGE_ON = true, DODGE_CHANCE = 0.35;
+let AIR_HP_K = 0.85;                     // 空中单位的血量系数（独立曲线，实测标定）   // 子弹类塔对高速目标的闪避率
 const BAL = { hpLin: 0.128, hpExp: 1.92, hpDiv: 31, killRate: 0.38, bonusBase: 5, bonusPerWave: 1.6, hundredCap: 9 };
+/* 百关长征：不设塔位上限，但前 24 座免维护，之后每座每波收维护费 —— 铺满整张图会被拖垮 */
+const UPK_FREE = 24, UPK_COST = { easy: 3, normal: 5, hard: 7 };
+function priceMul() { return 1; }                      // 保留接口：不做地价上涨
+function towerPrice(key) { return Math.round(TOWERS[key].cost * priceMul()); }
+function upkeepOf() {
+  if (G.mode !== 'hundred' || !G.towers.length) return 0;
+  const over = G.towers.length - UPK_FREE;
+  if (over <= 0) return 0;
+  return Math.round(over * (UPK_COST[G.diff] || 5));
+}
+
+/* 百关长征的经济：后期击杀收益递减、过关奖金改成次线性，避免“刷钱堆塔” */
+function rewardScale(w) {
+  if (G.mode !== 'hundred') return 1;
+  return Math.max(0.35, 1 - Math.max(0, w - 25) * 0.009);
+}
+function waveBonus(w) {
+  if (G.mode === 'hundred') return Math.round(6 + Math.sqrt(w) * 5.5);
+  return Math.round(BAL.bonusBase + w * BAL.bonusPerWave);
+}
+/* 百关 55 波起敌方加装“反应装甲”：每次命中的固定减伤，速射小口径会被压制，逼你换重火力 */
+function armorOf(w) {
+  if (G.mode !== 'hundred' || w < 55) return 0;
+  const k = G.diff === 'hard' ? 1 : G.diff === 'normal' ? 0.7 : 0.45;
+  return Math.round((8 + (w - 55) * 0.5) * k);
+}
 function hpScale(w) {
   const raw = 1 + BAL.hpLin * (w - 1) + Math.pow(Math.max(0, w - 8), BAL.hpExp) / BAL.hpDiv;
   // 百关模式血量封顶在 8×，靠数量与阵容加压，保证 100 波可通
   // 百关：前期封顶在 9×，40 波之后继续爬坡，避免后期被廉价塔堆死
-  const hc = BAL.hundredCap + Math.max(0, w - 40) * 0.26;
+  const hc = BAL.hundredCap + Math.max(0, w - 40) * 0.20;
   const capped = (G.mode === 'hundred') ? Math.min(raw, hc) : raw;
   return capped * DIFFS[G.diff].hp;
 }
@@ -1233,7 +1402,7 @@ function hpScale(w) {
 function spawnEnemy(typeKey) {
   const d = ENEMIES[typeKey];
   const w = Math.max(1, G.wave);
-  const scale = hpScale(w);
+  const scale = hpScale(w) * (d.air ? AIR_HP_K : 1);   // 空中单位可用火力少，血量坡度减半
   const hp = Math.round(d.hp * scale);
   const e = {
     type: typeKey, def: d, hp, maxHp: hp,
@@ -1241,6 +1410,7 @@ function spawnEnemy(typeKey) {
     air: d.air, dead: false, slowT: 0, slowAmt: 0, boss: !!d.boss, summonT: 5.5,
     r: d.r, traveled: 0, hit: 0, wob: Math.random() * 6.28,
     freezeT: 0, freezeCd: 0, suicide: !!d.suicide, heal: !!d.heal, healT: 2 + Math.random() * 2,
+    armor: armorOf(w),
     shield: d.shield ? Math.round(d.shield * scale) : 0,
     shieldMax: d.shield ? Math.round(d.shield * scale) : 0, shieldT: 9
   };
@@ -1280,8 +1450,9 @@ const ENEMY_TIP = {
   buggy:     '车顶带线圈，开到塔边就放电磁脉冲，把附近炮塔打停 3 秒；血薄但跑得最快，别让它贴脸。',
   shieldman: '身上有能量盾，先破盾才掉血，脱战后会自己回充。',
   medic:     '会给周围同伴回血，看到优先集火。',
-  heli:      '飞行单位直线飞向基地，只有导弹 / 电磁 / 激光能打。',
-  blimp:     '重型飞艇血厚、直线突袭，防空火力要够。',
+  heli:      '飞行单位直线飞向基地、无视迷宫。导弹 / 激光最克制；加特林、火焰、电磁、迫击炮也能打，但威力打折、迫击炮还常打空。',
+  blimp:     '重型飞艇血厚、直线突袭；地面塔打它都很吃力，防空位要提前铺好导弹 / 激光。',
+  moto:      '摩托速度极快，会甩开子弹；子弹类塔对它有一半以上概率打空，用激光或用减速先按住。',
   boss:      '攻城堡垒：血极厚，会持续召唤小队，集火它。',
   tank:      '坦克装甲厚、走得稳，靠高单发伤害的塔啃；重型装甲还能抗掉一半以上减速。'
 };
@@ -1406,13 +1577,13 @@ function leak(e) {
   G.lives -= e.def.dmgGate;
   G.shake = 0.55; G.hurt = 0.55; G.flash = 0.16;
   sfx('leak');
-  if (G.lives <= 0) { G.lives = 0; G.over = true; clearSave(); showOverlay('lose'); sfx('lose'); }
+  if (G.lives <= 0) { G.lives = 0; G.over = true; clearSave(); tel('game-end', '失守 · 第 ' + G.wave + ' 波 · 分数 ' + Math.round(G.score)); showOverlay('lose'); sfx('lose'); }
   rebuildHud();
 }
 
 function killEnemy(e) {
   e.dead = true;
-  const gain = Math.max(1, Math.round(e.def.reward * BAL.killRate));
+  const gain = Math.max(1, Math.round(e.def.reward * BAL.killRate * rewardScale(G.wave)));
   G.money += gain;
   G.kills = (G.kills || 0) + 1;
   G.score += Math.round(e.maxHp / 3) + 10;
@@ -1453,6 +1624,8 @@ function damageEnemy(e, v) {
   if (e.dead) return;
   e.hit = 0.1; e.shieldT = 0;
   let left = v;
+  if (e.slowT > 0 || e.freezeT > 0) left *= 1.25;        // 破防：被控住的目标多挨 25%
+  if (e.armor > 0) left = Math.max(1, left - e.armor);   // 反应装甲：固定减伤
   if (e.shield > 0) {
     const abs = Math.min(e.shield, left);
     e.shield -= abs; left -= abs;
@@ -1531,7 +1704,7 @@ function updateEscort(dt) {
     G.lives -= 3; G.shake = .55; G.flash = .16; G.hurt = .5;
     explosion(es.x, es.y, 52); sfx('boom');
     G.banner = { text: '补给车被摧毁 · ❤ -3', life: 1.9, max: 1.9, color: '#ff7a5a' };
-    if (G.lives <= 0) { G.lives = 0; G.over = true; clearSave(); showOverlay('lose'); sfx('lose'); }
+    if (G.lives <= 0) { G.lives = 0; G.over = true; clearSave(); tel('game-end', '失守 · 第 ' + G.wave + ' 波 · 分数 ' + Math.round(G.score)); showOverlay('lose'); sfx('lose'); }
     rebuildHud();
     return;
   }
@@ -1601,7 +1774,8 @@ function updateTowers(dt) {
       continue;
     }
     if (t.cd > 0) continue;
-    const targets = inRange(t, upgradeRange(t), minRange(t));
+    let targets = inRange(t, upgradeRange(t), minRange(t));
+    if ((def.airMul == null ? 1 : def.airMul) <= 0) targets = targets.filter(e => !e.air);   // 黏液只糊地面
     if (!targets.length) continue;
     // 优先打走得更远的敌人
     targets.sort((a, b) => progress(b) - progress(a));
@@ -1614,15 +1788,25 @@ function updateTowers(dt) {
     t.angle = Math.atan2(target.y - t.y, target.x - t.x);
     t.cd = def.cd; t.flash = 0.16; t.hits++;
     SRC = t.key;
+    // 对空倍率：同一种塔打地面是全额，打空中按各自的系数折算
+    const amm = (e) => (e.air ? (def.airMul == null ? 1 : def.airMul) : 1);
+    const airMiss = (e) => !!(e.air && def.airHit != null && Math.random() > def.airHit);
 
     if (def.kind === 'bullet') {
-      hit(e => e === target, lvl(def.dmg, t), target);
+      // 高速地面目标会甩开弹道；空中目标则是“打不准”
+      const dodged = DODGE_ON && !target.air && (target.def.speed || 0) >= 105 && Math.random() < DODGE_CHANCE;
+      const missed = airMiss(target);
+      if (dodged || missed) {
+        if (Math.random() < .3) G.floats.push({ x: target.x, y: target.y - target.r - 10,
+          text: missed ? '打空' : '闪避', color: '#ffe28a', life: .55, max: .55 });
+      } else hit(e => e === target, lvl(def.dmg, t) * amm(target), target);
       sfx('shot');
       G.fx.push({ type: 'flash', x: t.x + Math.cos(t.angle) * 20, y: t.y + Math.sin(t.angle) * 20, life: 0.12, max: 0.12, color: '#ffe9a8' });
     } else if (def.kind === 'chain') {
-      const chainList = [target].concat(targets.filter(e => e !== target).slice(0, 2));
+      const chainList = target.air ? [target]                      // 电弧传不到高空，打空只剩单体
+        : [target].concat(targets.filter(e => e !== target).slice(0, 2));
       chainList.forEach((e, i) => {
-        const dmg = lvl(def.dmg, t) * (i === 0 ? 1 : 0.45);
+        const dmg = lvl(def.dmg, t) * (i === 0 ? 1 : 0.45) * amm(e);
         damageEnemy(e, dmg); statDmg(dmg);
         impactSparks(e.x, e.y, 2);
         G.fx.push({ type: 'bolt', x1: t.x, y1: t.y, x2: e.x, y2: e.y, life: 0.16, max: 0.16, color: '#9ee4ff' });
@@ -1631,7 +1815,8 @@ function updateTowers(dt) {
       sfx('tesla');
     } else if (def.kind === 'flame') {
       for (const e of targets) {
-        damageEnemy(e, lvl(def.dmg, t)); statDmg(lvl(def.dmg, t));
+        const dv = lvl(def.dmg, t) * amm(e);
+        damageEnemy(e, dv); statDmg(dv);
         impactSparks(e.x, e.y, 2);
         if (e.hp <= 0 && !e.dead) killEnemy(e);
       }
@@ -1642,34 +1827,41 @@ function updateTowers(dt) {
       const fresh = targets.filter(e => !(e.freezeT > 0));
       if (fresh.length) target = fresh[0];
       G.shots.push({ x: t.x, y: t.y, tx: target.x, ty: target.y, target, speed: 880, src: t.key,
-        dmg: lvl(def.dmg, t), slow: lvl(def.freeze, t), slowDur: def.freezeDur || 1.7,
+        dmg: lvl(def.dmg, t) * amm(target), slow: lvl(def.freeze, t), slowDur: def.freezeDur || 1.7,
         type: 'ice', color: def.accent });
       sfx('frost');
     } else if (def.kind === 'laser') {
-      damageEnemy(target, lvl(def.dmg, t));
+      damageEnemy(target, lvl(def.dmg, t) * amm(target));
       G.fx.push({ type: 'laser', x1: t.x + Math.cos(t.angle) * 15, y1: t.y + Math.sin(t.angle) * 15,
         x2: target.x, y2: target.y, life: .11, max: .11, color: def.accent });
       if (Math.random() < .4) impactSparks(target.x, target.y, 1);
       sfx('laser');
     } else if (def.kind === 'projectile' || def.kind === 'mortar') {
+      const amul = amm(target);
       // 从炮口（而不是塔心）出膛
       const mp = muzzlePoint(t, def), ox = mp.x, oy = mp.y;
       if (def.kind === 'mortar') {
         const dd = Math.hypot(target.x - ox, target.y - oy);
         sfx('launch'); sfx('whistle');
+        // 对空：算不准提前量 → 落点带偏差、爆炸圈也小一圈；但每发都会炸，不会空放
+        const airT = !!target.air;
+        const jit = airT ? TILE * 0.55 : 0;
+        const tx = target.x + (Math.random() - .5) * 2 * jit;
+        const ty = target.y + (Math.random() - .5) * 2 * jit;
         G.shots.push({
-          x: ox, y: oy, x0: ox, y0: oy, tx: target.x, ty: target.y, target,
+          x: ox, y: oy, x0: ox, y0: oy, tx, ty, target,
           t: 0, dur: Math.min(1.0, Math.max(.26, dd / 260)), H: Math.min(58, Math.max(20, dd * .22)),
-          src: t.key, dmg: lvl(def.dmg, t), splash: def.splashR || 0,
-          splashDmg: lvl(def.dmg, t), type: 'mortar', color: def.accent
+          src: t.key, dmg: lvl(def.dmg, t) * amul,
+          splash: (def.splashR || 0) * (airT ? 0.6 : 1),
+          splashDmg: lvl(def.dmg, t) * amul, type: 'mortar', color: def.accent
         });
       } else {
         sfx('missile');
         G.shots.push({
           x: ox, y: oy, tx: target.x, ty: target.y, target,
           speed: 520, src: t.key,
-          dmg: lvl(def.dmg, t), splash: def.splashR || 0,
-          splashDmg: lvl(def.splashDmg, t),
+          dmg: lvl(def.dmg, t) * amul, splash: def.splashR || 0,
+          splashDmg: lvl(def.splashDmg, t) * amul,
           type: 'projectile', color: def.accent
         });
       }
@@ -1704,9 +1896,10 @@ function hit(pred, dmg, target) {
 function splashDamage(x, y, radius, dmg, kind) {
   for (const e of G.enemies) {
     if (e.dead) continue;
+    const airFade = e.air ? 0.5 : 1;            // 爆炸对空中单位威力打折
     const d = Math.hypot(e.x - x, e.y - y);
     if (d <= radius) {
-      const real = dmg * (d < radius * 0.5 ? 1 : 0.65);
+      const real = dmg * (d < radius * 0.5 ? 1 : 0.65) * airFade;
       damageEnemy(e, real); statDmg(real);
       e.hit = 0.12;
       if (e.hp <= 0) killEnemy(e);
@@ -2486,6 +2679,10 @@ function drawEnemyHp(e) {
   rr(ctx, x - w / 2, yy, Math.max(1, w * hp), 3.5, 1.5); ctx.fill();
   ctx.strokeStyle = 'rgba(255,255,255,.28)'; ctx.lineWidth = .8;
   rr(ctx, x - w / 2, yy, w, 3.5, 1.5); ctx.stroke();
+  if (e.armor > 0) {
+    ctx.fillStyle = 'rgba(60,30,10,.8)'; rr(ctx, x - w / 2 - 1.5, yy - 5.2, w + 3, 4.2, 2); ctx.fill();
+    ctx.fillStyle = '#ff9a4a'; rr(ctx, x - w / 2, yy - 4.4, w, 2.6, 1.3); ctx.fill();
+  }
   if (e.shieldMax > 0 && e.shield > 0) {
     const k = Math.max(0, Math.min(1, e.shield / e.shieldMax));
     ctx.fillStyle = 'rgba(8,26,32,.85)'; rr(ctx, x - w / 2 - 1.5, yy - 5.4, w + 3, 4.6, 2); ctx.fill();
@@ -2559,10 +2756,15 @@ function drawSpriteEnemy(e, ang) {
   let flip;
   if (vertical && d.up) { list = (sa < 0) ? d.up : d.down; flip = false; }
   else flip = (d.native === 'left') ? (ca >= 0) : (ca < 0);
-  const key = list[Math.floor((e.air ? t * 13 + e.wob * 3 : e.traveled / 9 + e.wob * 4)) % list.length];
+  let key;
+  if (e.air && d.osc) key = d.osc[Math.floor(t * 9 + e.wob) % d.osc.length];
+  else key = list[Math.floor((e.air ? t * 13 + e.wob * 3 : e.traveled / 9 + e.wob * 4)) % list.length];
   const z = sprSize(key, mul);
   const foot = e.air ? e.y + 24 : e.y + d.r * 0.62;
   const bob = 0;   // 空中单位保持平稳，不做上下浮动
+  const isAir = !!e.air;
+  const drawE = (opt) => isAir ? drawSpriteOsc(d, key, e.x, foot, mul, opt)
+    : drawSpriteFoot(key, e.x + jit, foot - bob + sus, mul, opt);
   // 履带车：悬挂上下起伏 + 引擎微抖，代替“走路帧”
   const tracked = !!(d.veh || d.boss);
   const sus = (tracked && e.moving) ? Math.sin(t * 10 + e.wob) * (d.boss ? 1.1 : 1.5) : 0;
@@ -2581,7 +2783,7 @@ function drawSpriteEnemy(e, ang) {
       ctx.drawImage(ATLAS, s2.x, s2.y, s2.w, s2.h, -z.w / 2 * 0.8, -z.h / 2 * 0.8, z.w * 0.8, z.h * 0.8);
       ctx.restore();
     }
-  } else drawSpriteFoot(key, e.x + jit, foot - bob + sus, mul, { flip });
+  } else drawE({ flip });
   if (e.slowT > 0 && !e.air) {
     if (e.slowIce) drawFrostCoat(e, z, foot - bob + sus);
     else drawGooStain(e, z, foot - bob + sus);
@@ -2589,15 +2791,16 @@ function drawSpriteEnemy(e, ang) {
   if (e.hit > 0) {
     ctx.save();
     ctx.globalCompositeOperation = 'lighter';
-    drawSpriteFoot(key, e.x + jit, foot - bob + sus, mul, { flip, alpha: Math.min(1, e.hit * 7) * .45 });
+    drawE({ flip, alpha: Math.min(1, e.hit * 7) * .45 });
     ctx.restore();
   }
   if (e.freezeT > 0) {
     ctx.save();
     ctx.globalAlpha = .30; ctx.fillStyle = '#8fd8ff';
-    ctx.beginPath(); ctx.ellipse(e.x, foot - z.h * .5, z.w * .46, z.h * .5, 0, 0, 6.283); ctx.fill();
+    const fy = foot - z.h * .5;
+    ctx.beginPath(); ctx.ellipse(e.x, fy, z.w * .46, z.h * .5, 0, 0, 6.283); ctx.fill();
     ctx.globalAlpha = .85; ctx.strokeStyle = '#e4f8ff'; ctx.lineWidth = 1.2;
-    ctx.beginPath(); ctx.ellipse(e.x, foot - z.h * .5, z.w * .46, z.h * .5, 0, 0, 6.283); ctx.stroke();
+    ctx.beginPath(); ctx.ellipse(e.x, fy, z.w * .46, z.h * .5, 0, 0, 6.283); ctx.stroke();
     ctx.restore();
   }
   if (e.shieldMax > 0 && e.shield > 0) {
@@ -3179,7 +3382,7 @@ function drawPlaceGhost() {
   if (c < 0 || r < 0 || c >= COLS || r >= ROWS) return;
   const def = TOWERS[G.placing];
   const occupied = !!towerAt(c, r);
-  const ok = !reserved(c, r) && !occupied && G.money >= def.cost;
+  const ok = !reserved(c, r) && !occupied && G.money >= towerPrice(def.key);
   const cx = c * TILE + TILE / 2, cy = r * TILE + TILE / 2;
   const range = (Array.isArray(def.rangeT) ? def.rangeT[1] : def.rangeT) * TILE;
   const tint = ok ? '150,240,130' : '255,90,70';
@@ -3401,7 +3604,7 @@ function step(dt) {
   if (G.timeLimit && G.started && !G.over) {
     G.timeLeft -= dt;
     if (G.timeLeft <= 0) {
-      G.timeLeft = 0; G.over = true; clearSave();
+      G.timeLeft = 0; G.over = true; clearSave(); tel('game-end', '超时 · 第 ' + G.wave + ' 波');
       showOverlay('lose'); sfx('lose'); rebuildHud();
       return;
     }
@@ -3465,14 +3668,19 @@ const elScore = document.getElementById('scorebox');
 function rebuildHud() {
   elLives.innerHTML = '❤ <b>' + G.lives + '</b>';
   G.money = Math.round(G.money);            // 金币一律整数，杜绝浮点尾巴
-  elMoney.innerHTML = '$<b>' + G.money + '</b>';
-  elWave.innerHTML = G.mode === 'endless'
+  const upkN = upkeepOf();
+  elMoney.innerHTML = '$<b>' + G.money + '</b>' + (upkN ? ' <span class="upk">维护 -$' + upkN + '/波</span>' : '');
+  elWave.innerHTML = (G.mode === 'endless'
     ? '波次 <b>' + G.wave + ' · 无尽</b>'
-    : '波次 <b>' + G.wave + '/' + (G.totalWaves || TOTAL_WAVES) + '</b>';
+    : '波次 <b>' + G.wave + '/' + (G.totalWaves || TOTAL_WAVES) + '</b>')
+    + (G.towerCap ? ' · 塔 <b class="' + (G.towers.length >= G.towerCap ? 'capfull' : '') + '">' + G.towers.length + '/' + G.towerCap + '</b>' : '');
   elScore.innerHTML = '分数 <b>' + G.score + '</b>';
   for (const b of document.querySelectorAll('.tbtn')) {
     const key = b.dataset.key;
-    b.classList.toggle('poor', G.money < TOWERS[key].cost);
+    b.classList.toggle('poor', G.money < towerPrice(key));
+    const pe = b.querySelector('em');
+    const want = '$' + towerPrice(key);
+    if (pe && pe.textContent !== want) pe.textContent = want;
     b.classList.toggle('ban', !!(G.banned && G.banned.indexOf(key) >= 0));
   }
   const et = document.getElementById('timerbox');
@@ -3516,7 +3724,7 @@ function updateHudPrep() {
 /* 塔按钮 */
 const bar = document.getElementById('towerbar');
 const ICON_SIZE = 68;
-for (const key of Object.keys(TOWERS)) {
+for (const key of TOWER_ORDER) {
   const def = TOWERS[key];
   const b = document.createElement('div');
   b.className = 'tbtn';
@@ -3553,14 +3761,14 @@ for (const key of Object.keys(TOWERS)) {
   b.appendChild(ic);
   const nm = document.createElement('span'); nm.textContent = def.name; b.appendChild(nm);
   const pr = document.createElement('em'); pr.textContent = '$' + def.cost; b.appendChild(pr);
-  const role = { gatling:'单体·连射', goo:'范围减速', missile:'溅射·对空',
-    tesla:'连锁重火力', flame:'短程·灼烧', mortar:'超远·溅射',
-    frost:'单体强减速', laser:'持续光束' }[key] || '';
+  const role = { gatling:'单体·对空弱', goo:'减速·仅地面', missile:'溅射·主防空',
+    tesla:'连锁·对空一般', flame:'灼烧·对空一般', mortar:'超远·对空差',
+    frost:'减速·对空', laser:'光束·主防空' }[key] || '';
   const rl = document.createElement('u'); rl.textContent = role; b.appendChild(rl);
-  const kk = document.createElement('i'); kk.textContent = (Object.keys(TOWERS).indexOf(key) + 1); b.appendChild(kk);
+  const kk = document.createElement('i'); kk.textContent = (TOWER_ORDER.indexOf(key) + 1); b.appendChild(kk);
   b.addEventListener('click', () => {
     if (G.banned && G.banned.indexOf(key) >= 0) return toast('本局禁用 ' + def.name);
-    if (G.money < def.cost) return toast('资金不足（需要 $' + def.cost + '）');
+    if (G.money < towerPrice(key)) return toast('资金不足（需要 $' + towerPrice(key) + '）');
     G.placing = key;
     G.selected = null;
     renderPanel(); sfx('click');
@@ -3608,11 +3816,13 @@ function renderPanel() {
       '<div class="t">' + def.name + ' · Lv ' + t.level + '</div>' +
       (t.level >= 3 && !t.branch ? branchHTML(t) : '') +
       '<div class="row"><span>射程</span><b>' + (upgradeRange(t) / TILE).toFixed(1) + ' 格</b></div>' +
+      '<div class="row"><span>对空</span><b>' + airLabel(def) + '</b></div>' +
       '<div class="row"><span>攻击间隔</span><b>' + def.cd.toFixed(2) + 's</b></div>' +
       '<div class="row"><span>' + (def.kind === 'slow' ? '减速' : '单发伤害') + '</span>' +
         '<b>' + (def.kind === 'slow' ? Math.round(lvl(def.slow, t) * 100) + '%' : lvl(def.dmg, t)) + '</b></div>' +
       (def.kind === 'slow' ? '' :
         '<div class="row"><span>单体 DPS</span><b>' + Math.round(lvl(def.dmg, t) / def.cd) + '</b></div>') +
+      '<div class="row"><span>性价比</span><b>' + valueLabel(t) + '</b></div>' +
       (t.level >= 3 ? '' : '<div class="row"><span>升到 Lv ' + (t.level + 1) + '</span><b style="color:#8ad86f">' +
         (def.kind === 'slow'
           ? '减速 ' + Math.round(def.slow[t.level] * 100) + '%'
@@ -3623,11 +3833,12 @@ function renderPanel() {
     const def = TOWERS[G.placing];
     p.innerHTML =
       '<div class="t">' + def.name + ' · 待放置</div>' +
-      '<div class="row"><span>造价</span><b>$' + def.cost + '</b></div>' +
+      '<div class="row"><span>造价</span><b>$' + towerPrice(def.key) + '</b></div>' +
       '<div class="row"><span>射程</span><b>' + (Array.isArray(def.rangeT) ? def.rangeT[0] + '–' + def.rangeT[1] : def.rangeT) + ' 格</b></div>' +
       '<div class="row"><span>攻击间隔</span><b>' + def.cd.toFixed(2) + 's</b></div>' +
       '<div class="row"><span>' + (def.kind === 'slow' ? '减速' : '单发伤害') + '</span><b>' +
         (def.kind === 'slow' ? Math.round(def.slow[0] * 100) + '%' : def.dmg[0]) + '</b></div>' +
+      '<div class="row"><span>性价比</span><b>' + valueLabelL1(def) + '</b></div>' +
       '<div class="tip">' + def.desc + '</div>' +
       '<div class="tip">点击场地放置，可连续铺塔；Esc / 右键取消，点已有塔可查看并升级。</div>';
   } else {
@@ -3636,9 +3847,10 @@ function renderPanel() {
       '<div class="row"><span>下一步</span><b>选塔 → 点地</b></div>' +
       '<div class="row"><span>快捷键</span><b>1–8 选塔</b></div>' +
       '<div class="row"><span>必胜法门</span><b>拉长路径</b></div>' +
+      (G.mode === 'hundred' ? '<div class="row"><span>维护费</span><b>24 座后每座 $' + (UPK_COST[G.diff] || 5) + '/波</b></div>' : '') +
       (SKILLS_ON ? '<div class="row"><span>技能</span><b>Q 空袭 / W 急冻</b></div>' : '') +
       (G.mut && G.mut !== 'none' ? '<div class="row"><span>挑战</span><b>' + MUTS[G.mut].name + '</b></div>' : '') +
-      '<div class="tip">把塔当墙用，折弯路径让敌人反复穿过同一片火力；飞行单位无视迷宫，需用能打空中的塔覆盖直线航路。</div>';
+      '<div class="tip">把塔当墙用，折弯路径让敌人反复穿过同一片火力。空中单位无视迷宫、直线飞基地：导弹 / 激光打满伤害，加特林 / 火焰 / 电磁 / 迫击炮只能打折（迫击炮还常打空），所以直线航路上要留足防空；被减速或冰冻的目标会多挨 25% 伤害。</div>';
   }
   p.innerHTML = previewHTML() + p.innerHTML;
   for (const b of p.querySelectorAll('[data-bk]')) {
@@ -3744,13 +3956,9 @@ function anonMerge(list) {
   const arr = [...m.values()].sort(hallRank).slice(0, 60).map(r => Object.assign({}, r, { shot: '' }));
   try { localStorage.setItem(ANON_KEY, JSON.stringify(arr)); } catch (e) {}
 }
-/* 计时口径变更（按 1× 折算）：旧版本记的是真实时间，混在一起会显得偏快 —— 一次性清掉旧榜 */
+/* 计时口径迁移已在下线版本里完成；此处保留版本标记，但不再清除任何本地榜单数据 */
 try {
   if (localStorage.getItem('fr.tick.v') !== '2') {
-    localStorage.removeItem(HALL_KEY);
-    localStorage.removeItem(ANON_KEY);
-    if (localStorage.getItem('fr.best')) localStorage.removeItem('fr.best');
-    if (localStorage.getItem('fr.endless_best')) localStorage.removeItem('fr.endless_best');
     localStorage.setItem('fr.tick.v', '2');
   }
 } catch (e) {}
@@ -3772,6 +3980,8 @@ function hallWrite(list) {
 }
 /* 排序：总分 → 最高波次（越大越前）→ 是否通关 → 剩余生命 → 剩余金钱 → 用时 */
 function hallRank(a, b) {
+  const as = a.saved ? 1 : 0, bs = b.saved ? 1 : 0;
+  if (as !== bs) return as - bs;              // 中途存档排在所有正式结局之后
   if ((b.score || 0) !== (a.score || 0)) return (b.score || 0) - (a.score || 0);
   if ((b.wave || 0) !== (a.wave || 0)) return (b.wave || 0) - (a.wave || 0);
   if (!!b.win !== !!a.win) return b.win ? 1 : -1;
@@ -3780,15 +3990,15 @@ function hallRank(a, b) {
   const am = a.ms || 1e12, bm = b.ms || 1e12;
   return am - bm;
 }
-function hallSorted() { return hallAll().slice().sort(hallRank); }
+function hallSorted() { return hallAll().filter(r => !r.saved).slice().sort(hallRank); }
 function hallEsc(t) { return String(t).replace(/[<>&"]/g, c => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;', '"': '&quot;' }[c])); }
 /* 榜单称号：和成就联动，写进记录一起排 */
 function hallTags(r, rank) {
   const t = [];
   if (rank === 1) t.push(['王者', 'king']);
-  else if (rank <= 3) t.push(['星耀', 'star']);
-  else if (rank <= 6) t.push(['钻石', 'dia']);
-  else if (rank <= 10) t.push(['铂金', 'plat']);
+  else if (rank > 1 && rank <= 3) t.push(['星耀', 'star']);
+  else if (rank > 3 && rank <= 6) t.push(['钻石', 'dia']);
+  else if (rank > 6 && rank <= 10) t.push(['铂金', 'plat']);
   if (r.win && !(r.leaks | 0)) t.push(['滴水不漏', 'clean']);
   if (r.win && (r.ms | 0) > 0 && (r.ms | 0) < 480000) t.push(['速通', 'fast']);
   if (r.win && r.diff === 'hard') t.push(['硬核', 'hard']);
@@ -3859,6 +4069,16 @@ async function apiJson(path, opt) {
   if (!j) return { ok: false, error: 'HTTP ' + r.status };
   return j;
 }
+/* 行为日志上报（后台可见；没有服务端时静默跳过） */
+function tel(act, detail) {
+  try {
+    const base = apiBase(); if (!base) return;
+    const h = { 'Content-Type': 'application/json' };
+    const t = acctToken(); if (t) h.Authorization = 'Bearer ' + t;
+    fetch(base + '/api/event', { method: 'POST', mode: 'cors', headers: h,
+      body: JSON.stringify({ act: act, detail: String(detail == null ? '' : detail) }) }).catch(() => {});
+  } catch (e) {}
+}
 async function hallPull() {
   if (!apiBase()) return false;
   try {
@@ -3873,9 +4093,9 @@ async function hallPull() {
     return true;
   } catch (e) { return false; }
 }
-async function hallPush(name, rec) {
+async function hallPush(name, rec, fromName) {
   if (!apiBase()) return null;
-  try { return await apiJson('/api/hall', { method: 'POST', body: JSON.stringify({ name, rec }) }); }
+  try { return await apiJson('/api/hall', { method: 'POST', body: JSON.stringify({ name, rec, fromName: fromName || '' }) }); }
   catch (e) { return null; }
 }
 async function hallShotOf(r) {
@@ -3905,9 +4125,27 @@ function acctSet(r) {
     refresh: r.refreshToken || (ACCT && ACCT.refresh) || '', profile: r.user.profile || {},
     mustChange: !!r.user.mustChange };
   acctPersist();
+  reloadProgress();
 }
 function acctMustChange() { return !!(ACCT && ACCT.mustChange); }
-function acctOff() { ACCT = null; acctPersist(); }
+function renameLocalPlayer(from, to) {
+  if (!from || !to || from === to) return;
+  [HALL_KEY, ANON_KEY].forEach(k => {
+    try {
+      const arr = JSON.parse(localStorage.getItem(k) || '[]');
+      if (!Array.isArray(arr) || !arr.length) return;
+      let hit = false;
+      arr.forEach(r => { if (r && r.name === from) { r.name = to; hit = true; } });
+      if (hit) localStorage.setItem(k, JSON.stringify(arr));
+    } catch (e) {}
+  });
+  try {
+    const arr = slotAll(), me = acctOn() ? ACCT.name : '';
+    arr.forEach(x => { if (x && (x.hallName === from || (me && x.owner === me && x.hallName === from))) x.hallName = to; });
+    slotWrite(arr);
+  } catch (e) {}
+}
+function acctOff() { ACCT = null; acctPersist(); reloadProgress(); }
 function syncAcctBtn() {
   const b = document.getElementById('btnAcct');
   if (b) { b.textContent = acctOn() ? acctNick() : '账号'; b.classList.toggle('on', acctOn()); }
@@ -3926,8 +4164,8 @@ async function acctApi(path, opt) {
   const o = Object.assign({}, opt || {});
   const run = (tok) => apiJson(path, Object.assign({}, o, { token: tok }));
   let j = await run(acctToken());
-  if (j && !j.ok && /未登录|过期/.test(String(j.error || '')) && ACCT && ACCT.refresh) {
-    if (await acctRefresh()) j = await run(acctToken());
+  if (j && !j.ok && /未登录|过期|凭证/.test(String(j.error || '')) && ACCT && ACCT.refresh) {
+    try { if (await acctRefresh()) j = await run(acctToken()); } catch (e) { /* 刷新失败就按过期处理 */ }
   }
   return j;
 }
@@ -3936,10 +4174,12 @@ async function cloudSaves() {
   try { const j = await acctApi('/api/saves'); return (j && j.ok) ? (j.rows || []) : null; } catch (e) { return null; }
 }
 async function cloudSavePut(name, data, meta, shot, pub) {
-  if (!apiBase() || !acctOn()) return null;
+  if (!apiBase()) return { ok: false, error: '没连上本机服务' };
+  if (!acctOn()) return { ok: false, error: '没登录' };
   try {
-    return await acctApi('/api/saves', { method: 'POST', body: JSON.stringify({ name, data: JSON.stringify(data), meta, shot, pub: pub ? 1 : 0 }) });
-  } catch (e) { return null; }
+    const j = await acctApi('/api/saves', { method: 'POST', body: JSON.stringify({ name, data: JSON.stringify(data), meta, shot, pub: pub ? 1 : 0 }) });
+    return j || { ok: false, error: '服务器没响应' };
+  } catch (e) { return { ok: false, error: (e && e.message) || '服务器没响应' }; }
 }
 async function cloudSaveGet(id) {
   try { const j = await acctApi('/api/save/' + id); return (j && j.ok) ? j.row : null; } catch (e) { return null; }
@@ -3965,31 +4205,49 @@ function hallRec(win) {
 }
 function hallRows(top, clickable) {
   const medal = ['①', '②', '③'];
-  return '<div class="halltable hallwrap">' + top.map((r, i) =>
-    '<div class="hallrow' + (i < 3 ? ' r' + (i + 1) : '') + '" data-i="' + i + '"' + (clickable && r.shot ? '' : ' style="cursor:default"') + '>' +
-      '<b class="rk">' + (medal[i] || (i + 1)) + '</b>' +
+  let rk = 0;
+  return '<div class="halltable hallwrap">' + top.map((r, i) => {
+    const n = r.saved ? 0 : (++rk);
+    return '<div class="hallrow' + (!r.saved && n <= 3 ? ' r' + n : '') + '" data-i="' + i + '"' + (clickable && r.shot ? '' : ' style="cursor:default"') + '>' +
+      '<b class="rk">' + (r.saved ? '—' : (medal[n - 1] || n)) + '</b>' +
       '<span class="nm">' + hallEsc(r.name) + (r.win ? ' <em style="font-style:normal;color:#8ad86f;font-size:10px">通关</em>' : '')
-        + (r.saved ? ' <em style="font-style:normal;color:#8fb0d6;font-size:10px">存档</em>' : '')
-        + (r.relay ? ' <em style="font-style:normal;color:#c9a4ff;font-size:10px">接力</em>' : '') + hallTagHTML(r, i + 1) + '</span>' +
+        + (r.saved ? ' <em style="font-style:normal;color:#8fb0d6;font-size:10px">存档·不计名次</em>' : '')
+        + (r.relay ? ' <em style="font-style:normal;color:#c9a4ff;font-size:10px">接力</em>' : '') + hallTagHTML(r, n) + '</span>' +
       '<span class="sc">' + r.score + '</span>' +
       '<span class="ex">' + (MAPS[r.map] ? MAPS[r.map].name : '-') + ' · ' + (DIFFS[r.diff] ? DIFFS[r.diff].name : '-') + ' · '
         + '第 ' + (r.wave || 0) + ' 波 · 用时 ' + hallTime(r.ms) + ' · ❤' + (r.lives | 0) + ' · $' + (r.money | 0) + '</span>' +
-    '</div>').join('') + '</div>';
+    '</div>';
+  }).join('') + '</div>';
 }
 /* 结算页里那块“留名” */
+const PLAYER_KEY = 'fr.player.v1';
+function stampText(d) {
+  const t = d || new Date();
+  const p2 = (n) => (n < 10 ? '0' : '') + n;
+  return t.getFullYear() + '-' + p2(t.getMonth() + 1) + '-' + p2(t.getDate()) +
+    ' ' + p2(t.getHours()) + ':' + p2(t.getMinutes()) + ':' + p2(t.getSeconds());
+}
+function playerName() {
+  try { return (localStorage.getItem(PLAYER_KEY) || localStorage.getItem('fr.slot.who') || '').trim(); } catch (e) { return ''; }
+}
+function setPlayerName(n) {
+  try { n ? localStorage.setItem(PLAYER_KEY, n) : (localStorage.removeItem(PLAYER_KEY), localStorage.removeItem('fr.slot.who')); } catch (e) {}
+}
 function hallSaveHTML() {
   if (G._hallSaved) return '<p class="hallnote">已刻入 PK 榜（第 ' + (G._hallRank || '?') + ' 名）。</p>';
   if (acctOn()) {
     return '<div class="hallsave"><b style="color:#ffd166;font-size:13px">成绩自动记入 PK 榜</b>' +
       '<p class="hallnote" id="autoNote">正在以「' + hallEsc(ACCT.name) + '」提交…</p></div>';
   }
-  return '<div class="hallsave" id="hallSaveBox">' +
-    '<b style="color:#ffd166;font-size:13px">这一局，要留名吗？</b>' +
-    '<div class="row"><input id="hallName" maxlength="8" placeholder="名号（8 字以内，留空即无名氏）">' +
-    '<button class="btn" id="hallSave">留名千古</button>' +
-    '<button class="btn" id="hallAnon">隐姓埋名</button></div>' +
-    '<p class="hallnote">留名后与全服其他记录同台排位，同名只保留最好的一局；PK 榜只公布前 10，其余进档案库。登录账号可不填名号，直接用自己的名号上榜。</p>' +
-    '</div>';
+  const nm = playerName();
+  if (nm) {
+    return '<div class="hallsave"><b style="color:#ffd166;font-size:13px">成绩自动记入 PK 榜</b>' +
+      '<p class="hallnote" id="autoNote">正在以「' + hallEsc(nm) + '」提交…</p>' +
+      '<p class="hallnote">这台设备记住的昵称是「' + hallEsc(nm) + '」，<a id="hallRename" style="color:#ffb066;cursor:pointer">改个名字</a></p></div>';
+  }
+  return '<div class="hallsave" id="hallNeedName"><b style="color:#ffd166;font-size:13px">先起个昵称，这一局就能上榜</b>' +
+    '<p class="hallnote">这台设备还没起昵称。去「存档」页填个昵称，保存后会同步到 PK 榜，以后每局都自动上榜。</p>' +
+    '<div class="row"><button class="btn" id="hallGoSlots">去存档页起名</button></div></div>';
 }
 /* 匿名时期的成绩 → 手工导入到账号名下（同名取更好一局由服务端保证） */
 async function hallImportBest() {
@@ -4006,9 +4264,9 @@ async function hallImportBest() {
   const j = await hallPush(ACCT.name, rec);
   return j || { ok: false, error: '服务器没响应' };
 }
-async function hallAuto() {
+async function hallAuto(fixedName) {
   if (!G._hallRec || G._hallSaved) return;
-  const name = acctOn() ? ACCT.name : '无名氏';
+  const name = fixedName || (acctOn() ? acctNick() : '无名氏');
   let r = null;
   if (apiBase()) {
     const up = await hallPush(name, G._hallRec);
@@ -4019,27 +4277,37 @@ async function hallAuto() {
   const n = document.getElementById('autoNote');
   if (n) n.textContent = '已以「' + name + '」记入 PK 榜（第 ' + r.rank + ' 名' + (r.rank > 10 ? '，未进前十，已存入档案库' : '') + '）。';
 }
+function autoArchive(name) {
+  if (G._autoArch) return;
+  G._autoArch = true;
+  try {
+    const rec = { name, ts: Date.now(), data: snapData(), shot: G._shot || hallShot(480),
+      hrec: G._hallRec, owner: '', archived: true };
+    const all = slotAll();
+    const i = all.findIndex(x => x.name === name);
+    if (i >= 0) all[i] = rec; else all.unshift(rec);
+    slotWrite(all);
+  } catch (e) {}
+}
 function hallWireSave() {
   if (acctOn()) { hallAuto(); return; }
-  const box = document.getElementById('hallSaveBox');
-  if (!box) return;
-  const commit = async (raw) => {
-    if (!G._hallRec) return;
-    const name = (raw || '').trim().slice(0, 8) || '无名氏';
-    let r = null;
-    if (apiBase()) {
-      const up = await hallPush(name, G._hallRec);
-      if (up && up.ok) { r = { rank: up.rank }; await hallPull(); if (up.rank === 1) unlockAch('rank1'); }
-      else { toast('服务器没连上，先记在本机'); }
-    }
-    if (!r) r = hallSubmit(raw, G._hallRec);
-    G._hallSaved = true; G._hallRank = r.rank;
-    box.outerHTML = '<p class="hallnote">已刻入榜单（第 ' + r.rank + ' 名' + (r.rank > 10 ? '，未进前十，已存入档案库' : '') + '）。</p>';
-    sfx('achv');
-  };
-  const inp = document.getElementById('hallName');
-  document.getElementById('hallSave').onclick = () => commit(inp ? inp.value : '');
-  document.getElementById('hallAnon').onclick = () => commit('');
+  const memo = playerName();
+  if (memo) {
+    hallAuto(memo);
+    autoArchive(memo + '-' + stampText());
+    const n = document.getElementById('autoNote');
+    if (n) n.addEventListener('transitionend', () => {});
+    const rn = document.getElementById('hallRename');
+    if (rn) rn.onclick = () => { G._prevName = memo; setPlayerName(''); G._hallSaved = false; G._hallRank = 0; showOverlay('lose'); };
+    return;
+  }
+  const go = () => { G._autoToSlots = true; showOverlay('slots'); };
+  const b = document.getElementById('hallGoSlots');
+  if (b) b.onclick = go;
+  if (!G._autoToSlots) {
+    G._autoToSlots = true;
+    setTimeout(() => { if (curOv === 'lose') showOverlay('slots'); else G._autoToSlots = false; }, 500);
+  }
 }
 
 function showHallShot(r) {
@@ -4071,12 +4339,12 @@ function showOverlay(kind) {
   syncPauseTag();
   if (kind === 'start') {
     let saved = null;
-    try { saved = JSON.parse(localStorage.getItem('fr.save.v1') || 'null'); } catch (e) {}
+    try { saved = JSON.parse(lsGet('fr.save.v1') || 'null'); } catch (e) {}
     const hasSave = !!(saved && saved.wave > 0);
-    const ebest = +(localStorage.getItem('fr_endless_best') || 0);
+    const ebest = +(lsGet('fr_endless_best') || 0);
     const saveInfo = (hasSave ? (' · 存档：' + (MAPS[saved.map] ? MAPS[saved.map].name : '草地') + ' 第 ' + saved.wave + ' 波') : '')
       + (ebest ? (' · 无尽最高：第 ' + ebest + ' 波') : '')
-      + (+(localStorage.getItem('fr_best') || 0) ? (' · 最高分：' + localStorage.getItem('fr_best')) : '');
+      + (+(lsGet('fr_best') || 0) ? (' · 最高分：' + lsGet('fr_best')) : '');
     const mapBtns = MAP_KEYS.map(k => {
       const locked = mapLocked(k), st = mapStars(k);
       return '<button class="pbtn' + (SEL.map === k ? ' on' : '') + (locked ? ' lock' : '') + '" data-act="map" data-k="' + k + '">'
@@ -4096,7 +4364,7 @@ function showOverlay(kind) {
       + MUTS[k].name + '<i>' + MUTS[k].tag + '</i></button>').join('');
     const curMap = MAPS[SEL.map];
     ovcard.innerHTML =
-      '<h1>FIELDRUNNERS <span>复刻版</span></h1>' +
+      '<h1>坚守阵地 <span>复刻版</span></h1>' +
       '<p>守住右侧基地。炮塔可以随便摆，敌人会绕开它们走路——用塔把路径折弯，就是这款游戏的核心。</p>' +
       '<div class="pick">' +
         '<div class="pickrow"><span>地图</span>' + mapBtns + '</div>' +
@@ -4160,6 +4428,10 @@ function showOverlay(kind) {
     if (G.wave > 0) tips.push('当前 ' + MAPS[G.map].name + ' · ' + DIFFS[G.diff].name + ' · ' + MODES[G.mode].name);
     tips.push('试试用加特林铺墙把路折成 S 形，中段放黏液 + 电磁，末端补导弹覆盖空中航路。');
     if (MAPS[G.map].entrances.length > 1) tips.push('这张图有 ' + MAPS[G.map].entrances.length + ' 个入口，火力要覆盖所有来路，别只守一条。');
+    if (G.mode === 'hundred' && G.wave >= 50) {
+      tips.push('百关 55 波起敌方加装反应装甲：每次命中固定减伤。加特林 / 激光这类小口径速射会被压到几乎无效，得分导弹、电磁、迫击炮这类重火力，并且把塔靠近基地覆盖空中直航线。');
+      if (G.towerCap) tips.push('本局塔位上限 ' + G.towerCap + ' 座：与其铺满，不如留出一条更长的行进路线，让同一个塔多打几秒。');
+    }
     ovcard.innerHTML =
       '<h1>基地失守</h1>' +
       '<p>你守到了第 <b>' + G.wave + '</b> 波，得分 <b>' + G.score + '</b>。</p>' +
@@ -4178,7 +4450,7 @@ function showOverlay(kind) {
     overlayX(() => { overlay.style.display = 'none'; syncPauseTag(); updateHudPrep(); });
   } else if (kind === 'win') {
     if (!G._hallRec) { G._shot = hallShot(); G._hallRec = hallRec(true); }
-    const saved = Math.max(G.score, +(localStorage.getItem('fr_best') || 0));
+    const saved = Math.max(G.score, +(lsGet('fr_best') || 0));
     const stars = starOf();
     const dmg = Object.entries(G.stat.dmg || {}).sort((a, b) => b[1] - a[1]).slice(0, 3);
     const total = dmg.reduce((a, b) => a + b[1], 0) || 1;
@@ -4216,7 +4488,7 @@ function showOverlay(kind) {
       + ' · 档案库共 <b>' + all.length + '</b> 条</p>' +
       '<div class="go"><button class="big" id="hallBack">返回</button>' +
       (online ? '<button class="btn" id="hallRefresh">刷新</button>' : '') +
-      ((online ? !!admToken() : adminOK()) ? '<button class="btn" id="hallArch">档案库</button>' : '') + '</div>';
+      '</div>';
     ovcard.querySelectorAll('.hallrow').forEach(el => {
       const r = top[+el.dataset.i];
       if (!r) return;
@@ -4227,17 +4499,18 @@ function showOverlay(kind) {
       };
     });
     document.getElementById('hallBack').onclick = () => showOverlay('start');
+    const hWipe = document.getElementById('hallWipe');
+    if (hWipe) hWipe.onclick = () => confirmBox('清空 PK 榜', '榜上所有记录都会被删除，无法恢复（存档、接力档不受影响）。', '清空', async () => {
+      if (online) {
+        const j = await apiJson('/api/archive', { method: 'DELETE', token: admToken() });
+        if (!j || !j.ok) { toast((j && j.error) || '清空失败，先登录管理员'); return; }
+        await hallPull();
+      } else { hallWrite([]); }
+      toast('PK 榜已清空');
+      showOverlay('hall');
+    });
     const hArch = document.getElementById('hallArch');
     if (hArch) hArch.onclick = () => showOverlay('archive');
-    const hTitle = document.getElementById('hallTitle');
-    if (hTitle) {
-      let tn = 0, tt = 0;
-      hTitle.onclick = () => {
-        const nn = Date.now();
-        tn = (nn - tt < 1200) ? tn + 1 : 1; tt = nn;
-        if (tn >= 5) { tn = 0; showOverlay('admin'); }
-      };
-    }
     const rf = document.getElementById('hallRefresh');
     if (rf) rf.onclick = async () => {
       rf.textContent = '刷新中';
@@ -4411,114 +4684,204 @@ function showOverlay(kind) {
     });
     overlayX(() => { overlay.style.display = 'none'; });
   } else if (kind === 'slots') {
-    const online = !!apiBase();
-    const title = '存档 <span>' + (acctOn() ? '云端 · ' + hallEsc(acctNick()) : '仅本机') + '</span>';
+    const online = !!apiBase(), acct = acctOn();
+    const me = acct ? ACCT.name : '';
+    const nick0 = acct ? acctNick() : (playerName() || '无名氏');
+    const nameOf = (nick) => (nick || '无名氏') + '-' + stampText();
+    const sugName = nameOf(nick0);
+    const title = '存档 <span>' + (acct ? '云端 · ' + hallEsc(acctNick()) : '仅本机') + '</span>';
     const cur = (G.started && !G.over)
       ? ('当前进度：' + (MAPS[G.map] ? MAPS[G.map].name : '-') + ' · ' + (DIFFS[G.diff] ? DIFFS[G.diff].name : '-')
          + ' · 第 ' + (G.wave || 0) + ' 波 · $' + Math.round(G.money) + ' · 已打 ' + hallTime((G.playT || 0) * 1000))
       : '当前没有进行中的对局。';
-    const head = '<h1>' + title + '</h1>' +
+    ovcard.innerHTML = '<h1>' + title + '</h1>' +
       '<div class="hallsave"><b style="color:#ffd166;font-size:13px">保存本局</b>' +
-      '<div class="row" style="margin-top:8px"><input id="slotName" maxlength="8" placeholder="存档名（8 字以内）" autocomplete="off">' +
+      (acct ? '' : '<div class="row" style="margin-top:8px"><input id="slotNick" maxlength="16" placeholder="昵称（默认无名氏，可改）" autocomplete="off" value="' + hallEsc(nick0) + '"></div>') +
+      '<div class="row" style="margin-top:8px"><input id="slotName" maxlength="255" placeholder="存档名" autocomplete="off" value="' + hallEsc(sugName) + '">' +
       '<button class="btn" id="slotSave">保存</button></div>' +
-      (acctOn() && online ? '<label class="hint" style="display:flex;align-items:center;justify-content:flex-start;text-align:left;gap:7px;margin-top:8px"><input type="checkbox" id="slotPub" checked style="width:15px;height:15px;flex:0 0 auto;margin:0"><span><b>公开到接力档</b>：其他玩家可载入接力，默认公开</span></label>' : '') +
-      '<p class="hallnote">' + cur + '</p></div>';
-    const foot = '<div class="go"><button class="big" id="slotBack">返回</button>' +
-      (acctOn() ? '' : '<button class="btn" id="slotLogin">登录后云端存档</button>') + '</div>';
-    const tail = () => {
-      const sb = document.getElementById('slotBack');
-      if (sb) sb.onclick = () => { overlay.style.display = 'none'; };
-      const lg = document.getElementById('slotLogin');
-      if (lg) lg.onclick = () => showOverlay('acct');
-      const sv = document.getElementById('slotSave');
-      if (sv) sv.onclick = async () => {
-        const inn = document.getElementById('slotName');
-        const pubBox = document.getElementById('slotPub');
-        sv.disabled = true;
-        const r = await slotSave(inn ? inn.value : '', pubBox ? pubBox.checked : false);
-        sv.disabled = false;
-        if (r) showOverlay('slots');
-      };
-      const nm = document.getElementById('slotName');
-      if (nm) nm.addEventListener('keydown', e => { if (e.key === 'Enter') document.getElementById('slotSave').click(); });
-      overlayX(() => { overlay.style.display = 'none'; });
+      '<p class="hallnote">' + (acct
+        ? '保存后自动用你的昵称上榜，并同步云端（默认私密）。'
+        : '没登录：保存后按昵称上榜，存档也留在本机。存档名默认「昵称-时间」，可以改。') + '</p>' +
+      '<p class="hallnote">' + cur + '</p></div>' +
+      '<p class="hallnote" style="margin-top:8px">按<b>保存时间倒序</b>排列。右侧开关＝是否公开到接力档。</p>' +
+      '<div class="halltable" id="slotList"><p style="color:#8b95a3">正在读取存档…</p></div>' +
+      (online ? '<p class="hallnote" style="margin-top:12px"><b style="color:#ffd166">接力档 · 别人公开的存档</b>：可以直接载入接着打，不能删。</p>' +
+        '<div class="halltable" id="slotRelay"><p style="color:#8b95a3">正在读取接力档…</p></div>' : '') +
+      '<div class="go"><button class="big" id="slotBack">返回</button>' +
+      (acct ? '' : '<button class="btn" id="slotLogin">登录后云端存档</button>') + '</div>';
+
+    const locals = () => slotAll().map((x, i) => ({ x, i }))
+      .filter(o => !o.x.owner || o.x.owner === me)
+      .sort((a, b) => (b.x.ts || 0) - (a.x.ts || 0));
+
+    const loadCloud = async (id) => {
+      const row = await cloudSaveGet(id);
+      if (!row) { toast('读不到这个存档'); return false; }
+      let data; try { data = JSON.parse(row.data); } catch (e) { toast('存档已损坏'); return false; }
+      overlay.style.display = 'none';
+      if (!loadData(data)) { toast('存档已损坏'); return false; }
+      blessLives(false);
+      updateHudPrep(); ac(); musicStart();
+      toast('已载入「' + row.name + '」第 ' + (G.wave || 0) + ' 波');
+      return true;
     };
-    if (acctOn() && online) {
-      ovcard.innerHTML = head + '<div class="halltable" id="slotList"><p style="color:#8b95a3">正在读取云端存档…</p></div>' + foot;
-      tail();
-      cloudSaves().then(rows => {
-        const box = document.getElementById('slotList');
-        if (!box || curOv !== 'slots') return;
-        if (!rows) { box.innerHTML = '<p style="color:#8b95a3">云端没响应，稍后再试。</p>'; return; }
-        if (!rows.length) { box.innerHTML = '<p style="color:#8b95a3">云端还没有存档。上面输个名字就能存。</p>'; return; }
-        box.innerHTML = rows.map(x => {
-          const m = x.meta || {};
-          return '<div class="slotrow"><div class="sinfo"><b>' + hallEsc(x.name) + '</b>' +
+
+    const swPub = (id, pub) => '<label class="sw" title="公开到接力档"><input type="checkbox" data-pub="' + id + '"' + (pub ? ' checked' : '') + '><span></span><em>接力档</em></label>';
+    const paint = (cloudRows) => {
+      const box = document.getElementById('slotList');
+      if (!box || curOv !== 'slots') return;
+      const list = locals();
+      const cmap = new Map((cloudRows || []).map(c => [c.name, c]));
+      const entries = [];
+      list.forEach(({ x, i }) => entries.push({ t: x.ts || 0, x, i, c: cmap.get(x.name) }));
+      const have = new Set(list.map(o => o.x.name));
+      (cloudRows || []).filter(c => !have.has(c.name))
+        .forEach(c => entries.push({ t: c.updated || c.created || 0, c }));
+      entries.sort((a, b) => b.t - a.t);            // 按创建时间倒序
+      const parts = [];
+      if (!entries.length) {
+        parts.push('<p style="color:#8b95a3">这台设备上还没有你的存档。打一局，起个名存起来。</p>');
+      }
+      for (const e of entries) {
+        if (e.x) {
+          const x = e.x, i = e.i, d = x.data || {}, c = e.c;
+          const chip = c ? (c.pub ? '云端 · 接力档公开' : '云端 · 私密')
+            : ((x.posted || x.hallName) ? '已上榜 · 本机' : '仅本机');
+          const col = c ? (c.pub ? '#c9a4ff' : '#8ad86f') : ((x.posted || x.hallName) ? '#8ad86f' : '#8b95a3');
+          parts.push('<div class="slotrow"><div class="sinfo"><b>' + hallEsc(x.name) + '</b>' +
+            '<span>' + (MAPS[d.map] ? MAPS[d.map].name : '-') + ' · ' + (DIFFS[d.diff] ? DIFFS[d.diff].name : '-')
+            + ' · 第 ' + (d.wave || 0) + ' 波 · ' + (d.score | 0) + ' 分'
+            + (d.playT ? ' · 已打 ' + hallTime(d.playT * 1000) : '')
+            + ' · <em style="font-style:normal;color:' + col + '">' + chip + '</em></span></div>' +
+            (x.archived ? '<span class="btn sm" style="opacity:.55;cursor:default">成绩存档</span>' : '<button class="btn sm" data-load="' + i + '">载入</button>') +
+            (c ? swPub(c.id, c.pub)
+               : (acct && online ? '<button class="btn sm" data-sync="' + i + '">补传云端</button>' : '')) +
+            '<button class="btn sm" data-del="' + i + '" data-cid="' + (c ? c.id : '') + '">删</button></div>');
+        } else {
+          const c = e.c, m = c.meta || {};
+          parts.push('<div class="slotrow"><div class="sinfo"><b>' + hallEsc(c.name) + '</b>' +
             '<span>' + (MAPS[m.map] ? MAPS[m.map].name : '-') + ' · ' + (DIFFS[m.diff] ? DIFFS[m.diff].name : '-')
-            + ' · 第 ' + (m.wave || 0) + ' 波 · ' + (m.score | 0) + ' 分'
-            + (m.ms ? ' · 已打 ' + hallTime(m.ms) : '') + ' · ' + (x.pub ? '接力档公开' : '私密') + '</span></div>' +
-            '<button class="btn sm" data-load="' + x.id + '">载入</button>' +
-            '<button class="btn sm" data-pub="' + x.id + '" data-v="' + (x.pub ? 1 : 0) + '">' + (x.pub ? '撤回' : '公开') + '</button>' +
-            '<button class="btn sm" data-del="' + x.id + '">删</button></div>';
-        }).join('');
-        box.querySelectorAll('[data-load]').forEach(b => b.onclick = async () => {
-          const row = await cloudSaveGet(+b.dataset.load);
-          if (!row) { toast('读不到这个存档'); return; }
-          let data; try { data = JSON.parse(row.data); } catch (e) { toast('存档已损坏'); return; }
-          overlay.style.display = 'none';
-          if (!loadData(data)) { toast('存档已损坏'); return; }
-          updateHudPrep(); ac(); musicStart();
-          toast('已载入「' + row.name + '」第 ' + (G.wave || 0) + ' 波');
-        });
-        box.querySelectorAll('[data-pub]').forEach(b => b.onclick = async () => {
-          const id = +b.dataset.pub, v = +b.dataset.v ? 0 : 1;
-          try {
-            const j = await acctApi('/api/save/' + id + '/pub', { method: 'POST', body: JSON.stringify({ pub: v }) });
-            if (j && j.ok) { toast(v ? '已公开到接力档' : '已从接力档撤回'); showOverlay('slots'); }
-            else toast((j && j.error) || '操作失败');
-          } catch (e) { toast('服务器没响应'); }
-        });
-        box.querySelectorAll('[data-del]').forEach(b => b.onclick = () => {
-          if (acctOn() && !apiBase()) { toast('云端存档需要连服务器'); return; }
-          confirmBox('删除云端存档', '删掉就找不回来了，接力档里也会一起消失。', '删除', async () => {
-            try {
-              const j = await acctApi('/api/save/' + b.dataset.del, { method: 'DELETE' });
-              if (j && j.ok) { toast('已删除'); showOverlay('slots'); }
-              else toast((j && j.error) || '删除失败');
-            } catch (e) { toast('服务器没响应'); }
-          });
+            + ' · 第 ' + (m.wave || 0) + ' 波 · ' + (m.score | 0) + ' 分' + (m.ms ? ' · 已打 ' + hallTime(m.ms) : '')
+            + ' · <em style="font-style:normal;color:' + (c.pub ? '#c9a4ff' : '#8ad86f') + '">' + (c.pub ? '云端 · 接力档公开' : '云端 · 私密') + '</em></span></div>' +
+            '<button class="btn sm" data-cload="' + c.id + '">载入</button>' +
+            swPub(c.id, c.pub) +
+            '<button class="btn sm" data-cdel="' + c.id + '">删</button></div>');
+        }
+      }
+      box.innerHTML = parts.join('');
+
+      box.querySelectorAll('[data-load]').forEach(b => b.onclick = () => {
+        if (!slotLoad(+b.dataset.load)) showOverlay('slots');
+      });
+      box.querySelectorAll('[data-cload]').forEach(b => b.onclick = () => loadCloud(+b.dataset.cload));
+      box.querySelectorAll('[data-pub]').forEach(b => b.onchange = async () => {
+        const id = +b.dataset.pub, v = b.checked ? 1 : 0;
+        b.disabled = true;
+        try {
+          const j = await acctApi('/api/save/' + id + '/pub', { method: 'POST', body: JSON.stringify({ pub: v }) });
+          if (j && j.ok) { toast(v ? '已公开到接力档' : '已撤回，只有你能看到'); showOverlay('slots'); return; }
+          toast((j && j.error) || '操作失败');
+        } catch (e) { toast('服务器没响应'); }
+        b.checked = !v; b.disabled = false;
+      });
+      box.querySelectorAll('[data-sync]').forEach(b => b.onclick = async () => {
+        const i = +b.dataset.sync, rec = slotAll()[i];
+        if (!rec) return;
+        b.disabled = true;
+        const d = rec.data || {};
+        const r = await cloudSavePut(rec.name, rec.data, {
+          map: d.map, diff: d.diff, mode: d.mode, wave: d.wave || 0, score: d.score || 0,
+          lives: d.lives, money: Math.round(d.money || 0), ms: Math.round((d.playT || 0) * 1000),
+          towers: (d.towers || []).length, ts: rec.ts
+        }, rec.shot, !!rec.pub);
+        if (r && r.ok) {
+          const arr = slotAll(), k = arr.findIndex(x => x.name === rec.name);
+          if (k >= 0) { arr[k].synced = true; slotWrite(arr); }
+          toast('已同步到云端');
+          showOverlay('slots');
+        } else {
+          const err = (r && r.error) || '服务器没响应';
+          if (/过期|未登录|重新登录/.test(err)) {
+            acctOff(); syncAcctBtn(); ACCT_BACK = 'slots';
+            toast('登录已过期，请重新登录后再同步');
+            showOverlay('acct');
+          } else toast('同步失败：' + err);
+          b.disabled = false;
+        }
+      });
+      box.querySelectorAll('[data-del]').forEach(b => b.onclick = () => {
+        const i = +b.dataset.del, cid = b.dataset.cid;
+        confirmBox('删除存档', cid ? '本机这份会删掉，云端那条也会一起删除，无法恢复。' : '本机这份会删掉，无法恢复。', '删除', async () => {
+          slotWrite(slotAll().filter((_, k) => k !== i));
+          if (cid) {
+            try { await acctApi('/api/save/' + cid, { method: 'DELETE' }); } catch (e) {}
+          }
+          toast('已删除存档'); showOverlay('slots');
         });
       });
-      return;
+    };
+
+    document.getElementById('slotBack').onclick = () => { overlay.style.display = 'none'; syncPauseTag(); };
+    const lgBtn = document.getElementById('slotLogin');
+    if (lgBtn) lgBtn.onclick = () => { ACCT_BACK = 'slots'; showOverlay('acct'); };
+    const doSlotSave = async () => {
+      const inn = document.getElementById('slotName');
+      const nm = (inn ? inn.value : '').trim();
+      if (!nm) { toast('先起个存档名'); if (inn) inn.focus(); return; }
+      const nickIn = document.getElementById('slotNick');
+      const who = acct ? '' : ((nickIn ? nickIn.value.trim() : '') || '无名氏');
+      const sv = document.getElementById('slotSave');
+      if (sv) sv.disabled = true;
+      try { localStorage.setItem('fr.slot.last', nm); } catch (e) {}
+      if (!acct) setPlayerName(who);
+      const r = await slotSave(nm, false, who, false, true);   // 允许结算后归档
+      if (sv) sv.disabled = false;
+      if (r) showOverlay('slots');
+    };
+    document.getElementById('slotSave').onclick = doSlotSave;
+    // 昵称改动 → 存档名联动（玩家手动改过存档名就不再联动）
+    const nickEl = document.getElementById('slotNick'), nameEl = document.getElementById('slotName');
+    if (nickEl && nameEl) {
+      let touched = false;
+      nameEl.addEventListener('input', () => { touched = true; });
+      nickEl.addEventListener('input', () => { if (!touched) nameEl.value = nameOf(nickEl.value.trim()); });
     }
-    // 本机模式（无账号 / 未连服务器）
-    const all = slotAll();
-    const rows = all.length ? all.map((x, i) => {
-      const d = x.data || {};
-      return '<div class="slotrow"><div class="sinfo"><b>' + hallEsc(x.name) + '</b>' +
-        '<span>' + (MAPS[d.map] ? MAPS[d.map].name : '-') + ' · ' + (DIFFS[d.diff] ? DIFFS[d.diff].name : '-')
-        + ' · 第 ' + (d.wave || 0) + ' 波 · ' + (d.score | 0) + ' 分'
-        + (d.playT ? ' · 已打 ' + hallTime(d.playT * 1000) : '')
-        + (x.rank ? ' · 第 ' + x.rank + ' 名' : '') + '</span></div>' +
-        '<button class="btn sm" data-load="' + i + '">载入</button>' +
-        '<button class="btn sm" data-del="' + i + '">删</button></div>';
-    }).join('') : '<p style="color:#8b95a3">还没有存档。打一局，输个存档名存起来。</p>';
-    ovcard.innerHTML = head +
-      '<p class="hint">' + (acctOn()
-        ? '现在没连排行榜服务器：存档只留在<b>这台设备</b>，别的机器看不到，也没法公开。'
-        : '还没登录：存档只留在<b>这台设备</b>，清缓存或换设备就没了，也<b>不能</b>公开到接力档。') + '</p>' +
-      '<div class="halltable" style="margin-top:10px">' + rows + '</div>' + foot;
-    tail();
-    ovcard.querySelectorAll('[data-load]').forEach(b => {
-      b.onclick = () => { if (!slotLoad(+b.dataset.load)) showOverlay('slots'); };
+    const nmIn = document.getElementById('slotName');
+    if (nmIn) nmIn.addEventListener('keydown', e => { if (e.key === 'Enter') document.getElementById('slotSave').click(); });
+    overlayX(() => { overlay.style.display = 'none'; syncPauseTag(); });
+
+    paint(null);
+    if (acct && online) cloudSaves().then(rows => {
+      if (!rows) { toast('读不到云端存档：登录可能已过期，或本机服务没起'); return; }
+      paint(rows);
     });
-    ovcard.querySelectorAll('[data-del]').forEach(b => {
-      b.onclick = () => {
-        const i = +b.dataset.del;
-        confirmBox('删除存档', '本机这个存档会被删掉，无法恢复。', '删除', () => {
-          slotWrite(slotAll().filter((_, k) => k !== i)); toast('已删除存档'); showOverlay('slots');
-        });
-      };
+
+    if (online) relayList().then(list => {
+      const box = document.getElementById('slotRelay');
+      if (!box || curOv !== 'slots') return;
+      if (!list) { box.innerHTML = '<p style="color:#8b95a3">服务器没响应，稍后再试。</p>'; return; }
+      if (!list.length) { box.innerHTML = '<p style="color:#8b95a3">还没有人公开存档。</p>'; return; }
+      box.innerHTML = list.map(x => {
+        const m = x.meta || {};
+        return '<div class="slotrow"><div class="sinfo"><b>' + hallEsc(x.name) + '</b>' +
+          '<span>' + hallEsc(x.owner) + ' 提供 · ' + (MAPS[m.map] ? MAPS[m.map].name : '-') + ' · ' + (DIFFS[m.diff] ? DIFFS[m.diff].name : '-')
+          + ' · 第 ' + (m.wave || 0) + ' 波 · 存档分 ' + (m.score | 0)
+          + (m.ms ? ' · 已打 ' + hallTime(m.ms) : '') + (x.plays ? ' · 接过 ' + x.plays + ' 次' : '') + '</span></div>' +
+          '<button class="btn sm" data-relay="' + x.id + '">接力</button></div>';
+      }).join('');
+      box.querySelectorAll('[data-relay]').forEach(b => b.onclick = async () => {
+        b.disabled = true;
+        const row = await cloudSaveGet(+b.dataset.relay);
+        if (!row) { b.disabled = false; toast('读不到这个存档'); return; }
+        let data; try { data = JSON.parse(row.data); } catch (e) { toast('存档已损坏'); return; }
+        overlay.style.display = 'none';
+        if (!loadData(data)) { toast('存档已损坏'); return; }
+        G.score = 0; G.playT = 0; G.kills = 0; G.stat = { dmg: {}, leaks: 0 };
+        G.relayFrom = row.owner + ' 的《' + row.name + '》';
+        blessLives(true);
+        updateHudPrep(); ac(); musicStart();
+        toast('接力 ' + G.relayFrom + '：分数从 0 开始 · 生命补到 ' + G.lives);
+      });
     });
   } else if (kind === 'acct') {
     const on = acctOn(), online = !!apiBase();
@@ -4529,7 +4892,7 @@ function showOverlay(kind) {
       else showOverlay('start');
     };
     const acctBack = () => acctExit();
-    const acTry = fn => { Promise.resolve().then(fn).catch(e => acSay('连不上服务器：' + (e && e.message ? e.message : e) + '。检查设置里的榜单地址')); };
+    const acTry = fn => { Promise.resolve().then(fn).catch(e => acSay('连不上本机服务：' + (e && e.message ? e.message : e) + '。服务没起就双击 start.command，再刷新页面')); };
     const acSay = (txt, ok) => {
       const el = document.getElementById('acMsg');
       if (el) { el.textContent = txt; el.className = 'acmsg' + (ok ? ' ok' : ''); }
@@ -4605,7 +4968,12 @@ function showOverlay(kind) {
           sign: (document.getElementById('acSign').value || '').trim()
         };
         const j = await acctApi('/api/auth/profile', { method: 'POST', body: JSON.stringify({ profile }) });
-        if (j && j.ok) { ACCT.profile = j.profile || profile; acctPersist(); acSay('资料已保存'); showOverlay('acct'); }
+        if (j && j.ok) {
+          ACCT.profile = j.profile || profile; acctPersist();
+          if (j.renamed && j.renamed.from && j.renamed.to) renameLocalPlayer(j.renamed.from, j.renamed.to);
+          acSay(j.renamed ? '资料已保存，榜上和存档里的名字也一起改了' : '资料已保存');
+          showOverlay('acct');
+        }
         else acSay((j && j.error) || '保存失败');
       };
       document.getElementById('acOut').onclick = () => {
@@ -4643,7 +5011,7 @@ function showOverlay(kind) {
     /* 未登录：登录 / 注册 / 找回 */
     ovcard.innerHTML =
       '<h1>账号 <span>登录 / 注册</span></h1>' +
-      '<p class="hint">有了账号，存档能同步到云端、成绩自动进 PK 榜、存档还能公开成接力档。<br>当前服务器：' + hallEsc(apiBase()) + '</p>' +
+      '<p class="hint">有了账号，存档能同步到云端、成绩自动进 PK 榜、存档还能公开成接力档。' + (apiBase() ? '' : '<br><b style="color:#ff8a5a">现在没连上本机服务</b>，账号功能不可用：双击 start.command 再刷新') + '</p>' +
       '<div class="accttabs"><button class="btn on" data-tab="login">登录</button>' +
       '<button class="btn" data-tab="reg">注册</button><button class="btn" data-tab="forgot">找回密码</button></div>' +
 
@@ -4700,9 +5068,24 @@ function showOverlay(kind) {
     [capL, capR, capF].forEach(img => { img.onclick = () => loadCap(img); });
 
     const tkStore = { register: '', reset: '' };
+    // 发码倒计时：按钮变灰，显示「xxs 后重发」
+    const startCool = (btn, sec) => {
+      if (!btn) return;
+      let left = sec | 0;
+      const paint = () => {
+        if (!document.body.contains(btn)) { clearInterval(btn._t); return; }
+        if (left <= 0) {
+          clearInterval(btn._t); btn._t = 0;
+          btn.disabled = false; btn.dataset.cool = ''; btn.textContent = '发验证码'; return;
+        }
+        btn.disabled = true; btn.dataset.cool = '1'; btn.textContent = left + 's 后重发'; left--;
+      };
+      clearInterval(btn._t); paint(); btn._t = setInterval(paint, 1000);
+    };
     const sendCode = async (scene, email, capImg, capInput, codeInput, btn) => {
       if (!/^\S+@\S+\.\S+$/.test(email)) return acSay('先填正确的邮箱');
-      btn.disabled = true; const old = btn.textContent; btn.textContent = '发送中…';
+      if (btn && btn.dataset.cool === '1') return;
+      btn.disabled = true; btn.textContent = '发送中…';
       try {
         const j = await apiJson('/api/auth/email-code', { method: 'POST', body: JSON.stringify({
           scene, email, captchaId: capImg.dataset.id, captchaCode: capInput.value }) });
@@ -4711,9 +5094,14 @@ function showOverlay(kind) {
           if (j.code) { codeInput.value = j.code; acSay('本机模式：验证码 ' + j.code + '（已自动填入）'); }
           else acSay('验证码已发到邮箱，5 分钟内有效');
           loadCap(capImg);
-        } else { acSay((j && j.error) || '发送失败'); loadCap(capImg); }
+          startCool(btn, 60); return;
+        }
+        const msg = (j && j.error) || '发送失败';
+        acSay(msg); loadCap(capImg);
+        // 被限流：直接把冷却条亮出来，省得反复试
+        if (/频繁|稍后再试|429|1 分钟/.test(msg)) { startCool(btn, 60); return; }
       } catch (e) { acSay('服务器没响应'); }
-      btn.disabled = false; btn.textContent = old;
+      btn.disabled = false; btn.textContent = '发验证码';
     };
 
     document.getElementById('lgGo').onclick = () => acTry(async () => {
@@ -4721,7 +5109,7 @@ function showOverlay(kind) {
       const pwd = document.getElementById('lgPwd').value || '';
       const cap = document.getElementById('lgCap');
       if (!account || !pwd) return acSay('账号和密码都要填');
-      if (!capL.dataset.id) return acSay('图形码没加载出来 —— 连不上 ' + apiBase() + '，先到设置里检查榜单地址');
+      if (!capL.dataset.id) return acSay('图形码没加载出来 —— 连不上本机服务，双击 start.command 再刷新');
       if (!cap.value) return acSay('填一下图形码');
       const j = await apiJson('/api/auth/login', { method: 'POST', body: JSON.stringify({
         account, pwd, captchaId: capL.dataset.id, captchaCode: cap.value }) });
@@ -4810,8 +5198,9 @@ function showOverlay(kind) {
         if (!loadData(data)) { toast('存档已损坏'); return; }
         G.score = 0; G.playT = 0; G.kills = 0; G.stat = { dmg: {}, leaks: 0 };
         G.relayFrom = row.owner + ' 的《' + row.name + '》';
+        blessLives(true);
         updateHudPrep(); ac(); musicStart();
-        toast('接力 ' + G.relayFrom + '：分数从 0 开始');
+        toast('接力 ' + G.relayFrom + '：分数从 0 开始 · 生命补到 ' + G.lives);
       });
     });
   } else if (kind === 'admin') {
@@ -4904,14 +5293,8 @@ function showOverlay(kind) {
       '<div class="setrow"><span>粒子</span><button class="switch ' + (CFG.particles ? 'on' : '') + '" id="cPar">' + (CFG.particles ? '开' : '关') + '</button><em style="width:auto">爆炸与火花特效</em></div>' +
       '<div class="setrow"><span>屏幕</span><button class="switch" id="cFs">全屏横屏</button><button class="switch" id="cFsExit">退出全屏</button><em style="width:auto">iPhone 点「分享 → 添加到主屏幕」，从图标打开即全屏</em></div>' +
       '<div class="setrow"><span>账号</span><button class="switch" id="cAcct">' + (acctOn() ? '个人设置' : '登录 / 注册') + '</button><em style="width:auto">' + (acctOn() ? hallEsc(acctNick()) + ' · 改密码、资料、存档同步' : '登录后云端存档、成绩自动上榜') + '</em></div>' +
-      '<div class="setrow" style="margin-top:18px;align-items:center"><span>榜单</span><input id="cApi" type="url" placeholder="https://你的域名" value="' + ((CFG.api == null ? (DEFAULT_API || selfHostBase()) : CFG.api) || '') + '" style="flex:1;min-width:0;font-size:12px;padding:7px 9px;border-radius:8px;background:#141a20;border:1px solid #5d6875;color:#cfdae6">' +
-      '<button class="switch" id="cApiSave">连通</button></div>' +
-      '<div class="setrow"><span></span><em style="width:auto">' + (CFG.api == null && !DEFAULT_API && selfHostBase()
-        ? '已自动连本机服务（同端口）。填别的地址可换服；清空并留空＝只存本机'
-        : CFG.api == null && DEFAULT_API
-          ? '已默认连官方榜单，改成别的地址可换服；清空＝只存本机'
-          : '留空＝只存本机；填服务器地址后全服共用一份榜单') + '</em></div>' +
-      '<div class="setrow" style="margin-top:12px"><span>存档</span><button class="switch" id="cClearSave">清空存档</button><button class="switch" id="cClearAch">清空成就</button></div>' +
+      '<div class="setrow" style="margin-top:18px;align-items:center"><span>在线服务</span><em id="cSrv" style="width:auto;color:#8b95a3">检测中…</em><button class="switch" id="cSrvCheck">重试</button></div>' +
+      '<div class="setrow" style="margin-top:12px"><span>我的存档</span><button class="switch" id="cClearSave">清空我的存档</button><button class="switch" id="cClearAch">清空我的成就</button></div>' +
       '<div class="go"><button class="big" id="cClose">完成</button></div>';
     const cm = document.getElementById('cMusic'), cs = document.getElementById('cSfx');
     cm.oninput = () => { CFG.music = +cm.value / 100; document.getElementById('cMusicV').textContent = cm.value; saveCfg(); musicSetVolume(); };
@@ -4925,21 +5308,39 @@ function showOverlay(kind) {
     if (fsB) fsB.onclick = () => enterLandscapeFullscreen();
     if (fsX) fsX.onclick = () => exitLandscapeFullscreen();
     document.getElementById('cAcct').onclick = () => { ACCT_BACK = 'set'; showOverlay('acct'); };
-    document.getElementById('cApiSave').onclick = async () => {
-      const v = (document.getElementById('cApi').value || '').trim().replace(/\/+$/, '');
-      CFG.api = v; saveCfg(); admSetToken('');
-      if (!v) { toast('已切回本机模式'); return; }
+    const srvEl = document.getElementById('cSrv');
+    const checkSrv = async () => {
+      const base = apiBase();
+      if (!srvEl) return;
+      if (!base) { srvEl.textContent = '仅本机（没起服务）'; srvEl.style.color = '#8b95a3'; return; }
+      srvEl.textContent = '检测中…'; srvEl.style.color = '#8b95a3';
       try {
-        const j = await apiJson('/api/ping');
-        toast(j && j.ok ? '服务器已连通，榜单改为全服共用' : '连上了但返回异常');
-      } catch (e) { toast('没连上，检查地址或服务是否在跑'); }
+        const ctl = new AbortController();
+        const t = setTimeout(() => ctl.abort(), 4000);
+        const r = await fetch(base + '/api/ping', { cache: 'no-store', signal: ctl.signal });
+        clearTimeout(t);
+        const j = await r.json().catch(() => null);
+        if (j && j.ok) { srvEl.textContent = '已连接 · 榜单账号存档同步正常'; srvEl.style.color = '#8ad86f'; }
+        else { srvEl.textContent = '连上了但返回异常'; srvEl.style.color = '#ffb36b'; }
+      } catch (e) {
+        srvEl.textContent = '连不上（服务没起？双击 start.command 再刷新）'; srvEl.style.color = '#ff8a5a';
+      }
     };
+    checkSrv();
+    const srvBtn = document.getElementById('cSrvCheck');
+    if (srvBtn) srvBtn.onclick = () => checkSrv();
     document.getElementById('cClearSave').onclick = () => {
-      confirmBox('清空存档', '当前这局的进度会被删除，且无法恢复。', '清空', () => { clearSave(); toast('存档已清空'); });
+      const me = acctOn() ? ACCT.name : '';
+      confirmBox('清空我的存档', '会删掉这台设备上你自己的存档和记住的名字（下次保存可以重新取名），正在打的进度也清掉；云端存档请到「存档」面板里单个删。', '清空', () => {
+        clearSave();
+        slotWrite(slotAll().filter(x => (me ? (x.owner && x.owner !== me) : !!x.owner)));
+        try { localStorage.removeItem('fr.slot.last'); localStorage.removeItem('fr.slot.who'); localStorage.removeItem(PLAYER_KEY); } catch (e) {}
+        toast('你的存档已清空'); showOverlay('set');
+      });
     };
     document.getElementById('cClearAch').onclick = () => {
-      confirmBox('清空成就', '已解锁的全部成就会被清空，且无法恢复。', '清空', () => {
-        ACH = {}; saveAch(); toast('成就已清空'); showOverlay('achs');
+      confirmBox('清空我的成就', '只清这台设备上你自己的成就记录，不影响别人。', '清空', () => {
+        ACH = {}; saveAch(); toast('你的成就已清空'); showOverlay('set');
       });
     };
     const closeSet = () => {
@@ -4956,6 +5357,7 @@ function showOverlay(kind) {
     const got = ACHS.filter(a => ACH[a.id]).length;
     ovcard.innerHTML =
       '<h1>成就 <span>' + got + ' / ' + ACHS.length + '</span></h1>' +
+      '<div class="tip">' + (acctOn() ? '当前账号：' + acctNick() : '当前是游客进度') + ' · 成就与星级按账号分开记录</div>' +
       '<ul class="achlist">' + ACHS.map(a => '<li class="' + (ACH[a.id] ? 'got' : '') + '"><b>' + a.name
         + '</b><span>' + a.desc + (ACH[a.id] ? ' · 已达成' : '') + '</span></li>').join('') + '</ul>' +
       '<div class="go"><button class="big" id="ovClose">关闭</button></div>';
@@ -5051,20 +5453,60 @@ function scheduleFit() { requestAnimationFrame(() => { fitCanvasStage(); if (G.s
 })();
 
 /* ===== 截图模式：隐藏所有 UI，只留战场 ===== */
-/* 观战时申请屏幕常亮（Screen Wake Lock）；不支持的老浏览器静默失败 */
-let wakeLock = null;
+/* 观战时屏幕常亮：Wake Lock 为主，老浏览器/不支持时用静音循环视频兜底 */
+let wakeLock = null, wakeVid = null, wakeTimer = 0;
+const WAKE_VIDEO = 'data:video/webm;base64,GkXfo59ChoEBQveBAULygQRC84EIQoKEd2VibUKHgQJChYECGFOAZwEAAAAAAAIFEU2bdLpNu4tTq4QVSalmU6yBoU27i1OrhBZUrmtTrIHYTbuMU6uEElTDZ1OsggEiTbuMU6uEHFO7a1OsggHv7AEAAAAAAABZAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAVSalmsirXsYMPQkBNgI1MYXZmNTguNzYuMTAwV0GNTGF2ZjU4Ljc2LjEwMESJiECPQAAAAAAAFlSua8WuAQAAAAAAADzXgQFzxYiUSVTbT/HB4ZyBACK1nIN1bmSGhVZfVlA4g4EBI+ODhDuaygDgAQAAAAAAAAmwgRC6gRCagQISVMNnQJpzcwEAAAAAAAAnY8CAZ8gBAAAAAAAAGkWjh0VOQ09ERVJEh41MYXZmNTguNzYuMTAwc3MBAAAAAAAAX2PAi2PFiJRJVNtP8cHhZ8gBAAAAAAAAIkWjh0VOQ09ERVJEh5VMYXZjNTguMTM0LjEwMCBsaWJ2cHhnyKJFo4hEVVJBVElPTkSHlDAwOjAwOjAxLjAwMDAwMDAwMAAAH0O2dajngQCjo4EAAIAQAgCdASoQABAAAEcIhYWImYSIAgIADA1gAP7/q1CAHFO7a5G7j7OBALeK94EB8YIBwvCBAw==';
+function wakeVideoOn() {
+  if (!document.body.classList.contains('cap')) return;
+  if (!wakeVid) {
+    wakeVid = document.createElement('video');
+    wakeVid.setAttribute('playsinline', '');
+    wakeVid.setAttribute('muted', '');
+    wakeVid.muted = true; wakeVid.loop = true; wakeVid.preload = 'auto';
+    wakeVid.style.cssText = 'position:fixed;left:0;top:0;width:1px;height:1px;opacity:0;pointer-events:none;z-index:-1';
+    wakeVid.src = WAKE_VIDEO;
+    document.body.appendChild(wakeVid);
+  }
+  const pr = wakeVid.play();
+  if (pr && pr.catch) pr.catch(() => {});
+}
+function wakeVideoOff() {
+  if (!wakeVid) return;
+  try { wakeVid.pause(); wakeVid.remove(); } catch (e) {}
+  wakeVid = null;
+}
 async function wakeOn() {
+  if (!document.body.classList.contains('cap')) return;
+  wakeVideoOn();                                   // 兜底：无论有没有 API 都开
+  if (!navigator.wakeLock) return;
+  if (wakeLock) return;
   try {
-    if (navigator.wakeLock && !wakeLock) {
-      wakeLock = await navigator.wakeLock.request('screen');
-      wakeLock.addEventListener('release', () => { wakeLock = null; });
-    }
+    wakeLock = await navigator.wakeLock.request('screen');
+    wakeLock.addEventListener('release', () => {
+      wakeLock = null;
+      if (document.body.classList.contains('cap') && document.visibilityState === 'visible') {
+        setTimeout(() => { if (!wakeLock) wakeOn(); }, 800);   // 被系统回收就再要一次
+      }
+    });
   } catch (e) { wakeLock = null; }
 }
-function wakeOff() { try { if (wakeLock) { wakeLock.release(); wakeLock = null; } } catch (e) {} }
+function wakeOff() {
+  try { if (wakeLock) { wakeLock.release(); wakeLock = null; } } catch (e) {}
+  wakeVideoOff();
+  if (wakeTimer) { clearInterval(wakeTimer); wakeTimer = 0; }
+}
+function wakeStart() {
+  wakeOn();
+  if (!wakeTimer) wakeTimer = setInterval(() => {
+    if (document.body.classList.contains('cap')) { if (!wakeLock) wakeOn(); wakeVideoOn(); }
+  }, 20000);
+}
 document.addEventListener('visibilitychange', () => {
-  if (document.visibilityState === 'visible' && document.body.classList.contains('cap')) wakeOn();
+  if (document.visibilityState === 'visible' && document.body.classList.contains('cap')) wakeStart();
 });
+['pointerdown', 'touchend', 'keydown'].forEach(ev => document.addEventListener(ev, () => {
+  if (document.body.classList.contains('cap') && !wakeLock) wakeOn();
+}, { passive: true }));
 
 function toggleCapture(force) {
   const b = document.body;
@@ -5077,7 +5519,7 @@ function toggleCapture(force) {
     const tag = document.getElementById('capTag');
     if (tag) tag.textContent = G.over ? '观战中 · 本局已结束 · 按 H 退出' : '观战中 · 按 H 退出';
     if (typeof sfx === 'function') sfx('click');
-    wakeOn();
+    wakeStart();
   } else wakeOff();
   scheduleFit();
   setTimeout(scheduleFit, 60);
@@ -5249,8 +5691,9 @@ document.getElementById('btnSet').addEventListener('click', () => {
   showOverlay('set');
 });
 document.getElementById('btnMore').addEventListener('click', () => showOverlay('menu'));
-if (location.hash === '#admin') setTimeout(() => { try { showOverlay('admin'); } catch (e) {} }, 800);
 document.getElementById('btnSlot').addEventListener('click', () => showOverlay('slots'));
+
+/* 启动探测见文件末尾 */
 document.getElementById('btnHall').addEventListener('click', () => { hallWireSave(); showOverlay('hall'); });
 syncAcctBtn();
 document.getElementById('btnRelay').addEventListener('click', () => showOverlay('relay'));
@@ -5275,7 +5718,6 @@ function typingIn(ev) {
   return t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable;
 }
 window.addEventListener('keydown', ev => {
-  if (ev.ctrlKey && ev.shiftKey && (ev.key === 'A' || ev.key === 'a')) { ev.preventDefault(); showOverlay('admin'); return; }
   if (typingIn(ev)) return;                      // 输入框里打字不抢按键
   if (ev.key === 'h' || ev.key === 'H') {
     if (overlay.style.display !== 'none') return; // 面板开着不切观战
@@ -5287,7 +5729,7 @@ window.addEventListener('keydown', ev => {
   }
   if (overlay.style.display !== 'none') return;  // 面板开着不吃游戏快捷键
   if (G.over) return;
-  const keys = Object.keys(TOWERS);
+  const keys = TOWER_ORDER;
   const n = parseInt(ev.key, 10);
   if (n >= 1 && n <= keys.length) {
     G.placing = keys[n - 1]; G.selected = null; renderPanel();
@@ -5815,6 +6257,23 @@ window.addEventListener('keydown', ev => {
 });
 
 requestAnimationFrame(loop);
+
+/* 启动时探一下本机服务：连不上就提醒一次（游戏仍可离线玩） */
+window.addEventListener('load', function srvProbe() {
+  const base = apiBase();
+  if (!base) return;
+  const warn = () => toast('连不上本机服务：榜单、账号、云端存档暂时不可用。双击 start.command 启动后再刷新');
+  setTimeout(async () => {
+    try {
+      const ctl = new AbortController();
+      const t = setTimeout(() => ctl.abort(), 4000);
+      const r = await fetch(base + '/api/ping', { cache: 'no-store', signal: ctl.signal });
+      clearTimeout(t);
+      const j = await r.json().catch(() => null);
+      if (!j || !j.ok) warn();
+    } catch (e) { warn(); }
+  }, 1500);
+});
 </script>
 
 </body>

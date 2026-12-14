@@ -1,8 +1,11 @@
 #!/bin/bash
 # 双击启动本机的「坚守阵地」服务：游戏 + PK 榜 + 账号 + 存档，同一个端口
 cd "$(dirname "$0")" || exit 1
+# 自愈：清掉下载隔离标记 + 补执行权限（浏览器下载的 zip 常带 quarantine）
+xattr -dr com.apple.quarantine . >/dev/null 2>&1
+chmod +x start.command stop.command start.sh stop.sh server/*.js >/dev/null 2>&1
 
-PORT="${PORT:-8788}"
+PORT="${PORT:-8787}"
 export PORT
 
 NODE="$(command -v node)"

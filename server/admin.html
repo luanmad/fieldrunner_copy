@@ -17,6 +17,8 @@
   label{display:block;font-size:12px;color:var(--dim);margin:10px 0 5px}
   input,textarea{width:100%;font:inherit;color:var(--txt);background:#10151a;border:1px solid #46505c;
     border-radius:9px;padding:9px 11px;outline:none}
+  select{font:inherit;color:var(--txt);background:#10151a;border:1px solid #46505c;border-radius:9px;padding:8px 10px;max-width:160px}
+  select:focus{outline:none;border-color:#ff9a44}
   input:focus,textarea:focus{border-color:#ff9a44}
   textarea{min-height:80px;font-size:12px;font-family:ui-monospace,Menlo,monospace}
   .row{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-top:12px}
@@ -111,6 +113,27 @@
     </div>
 
     <div class="card">
+      <div class="row" style="margin-top:0">
+        <b>账号与找回邮箱</b>
+        <span style="flex:1"></span>
+        <span class="tag" id="accLine">登录账号：—</span>
+      </div>
+      <p class="hint" style="margin:6px 0 8px">管理员用「账号名 + 密码」登录，本身没有邮箱。「忘记密码」和「密码错 5 次后验证码登录」都靠这个邮箱收码，所以必须先绑定一个能收信的邮箱；换邮箱要重新收一次验证码。</p>
+      <div class="row" style="margin-top:0"><span class="hint" id="accEmailLine">当前找回邮箱：未绑定</span></div>
+      <div class="grid2">
+        <div><label>找回邮箱</label><input id="aeMail" placeholder="you@example.com" autocomplete="off"></div>
+        <div><label>验证码（点右边发到该邮箱）</label>
+          <div class="row" style="margin-top:0">
+            <input id="aeCode" placeholder="6 位数字" style="flex:1;min-width:110px" autocomplete="off">
+            <button class="ghost" id="btnAeCode">发送验证码</button>
+          </div>
+        </div>
+      </div>
+      <div class="row"><button class="pri" id="btnAeBind">绑定这个邮箱</button></div>
+      <div class="msg" id="msgAe"></div>
+    </div>
+
+    <div class="card">
       <b>发件箱（验证码用）</b>
       <p class="hint" style="margin:6px 0 8px">开发阶段不填授权码也能用：点「发送验证码」后，验证码会直接显示在页面上。配好发件箱后就会走真实邮件。</p>
       <div class="grid2">
@@ -122,6 +145,39 @@
       </div>
       <div class="row"><button class="pri" id="btnMail">保存</button><button class="ghost" id="btnMailTest">发测试邮件</button></div>
       <div class="msg" id="msg4"></div>
+    </div>
+
+    <div class="card">
+      <div class="row" style="margin-top:0">
+        <b>用户行为日志</b>
+        <span class="hint" id="evCount"></span>
+        <span style="flex:1"></span>
+        <select id="evAct" style="max-width:150px"><option value="all">全部行为</option></select>
+        <input id="evKw" placeholder="搜名号 / IP / 详情" style="max-width:200px" autocomplete="off">
+        <button class="ghost" id="btnEv">查询</button>
+        <button class="ghost" id="btnEvCsv">导出 CSV</button>
+        <button class="ghost" id="btnEvClear">清空</button>
+      </div>
+      <p class="hint" style="margin:6px 0 8px">记录玩家注册、登录、开局、结算、存档、上榜、成就等动作，只有管理员登录后能看。最多保留最近 2 万条，超出自动淘汰最旧的。</p>
+      <div style="max-height:430px;overflow:auto">
+        <table>
+          <thead><tr><th style="width:150px">时间</th><th style="width:110px">玩家</th><th style="width:120px">IP</th><th style="width:110px">行为</th><th>详情</th></tr></thead>
+          <tbody id="evBody"></tbody>
+        </table>
+      </div>
+      <div class="msg" id="msgEv"></div>
+    </div>
+
+    <div class="card">
+      <div class="row" style="margin-top:0">
+        <b>服务与接口</b>
+        <span style="flex:1"></span>
+        <button class="ghost" id="btnPing">连通测试</button>
+        <button class="ghost" id="btnSys">刷新信息</button>
+      </div>
+      <p class="hint" style="margin:6px 0 8px">游戏页面和所有接口都在同一个 Node 进程里，前端同源自动连接，玩家侧不需要填任何服务器地址。</p>
+      <div id="sysInfo" class="hint" style="line-height:1.9">点「连通测试」检查服务是否正常。</div>
+      <div class="msg" id="msg6"></div>
     </div>
 
     <div class="card">
@@ -173,7 +229,7 @@ function say(el, txt, ok) { const e = $(el); e.textContent = txt; e.className = 
 function showPanel(on) {
   $('loginCard').classList.toggle('hide', on);
   $('panel').classList.toggle('hide', !on);
-  if (on) { loadList(); loadMail(); loadUsers(); }
+  if (on) { loadList(); loadMail(); loadUsers(); loadSys(); loadAccount(); loadEvents(); }
 }
 
 $('btnLogin').onclick = async () => {
@@ -251,6 +307,77 @@ $('btnClear').onclick = async () => {
   if (r.ok) { say('msg2', '已清空', true); loadList(); } else say('msg2', r.error || '失败', false);
 };
 
+/* ---------------- 用户行为日志 ---------------- */
+const EV_NAME = {
+  login:'登录', 'login-fail':'登录失败', logout:'退出', register:'注册',
+  'change-pwd':'改密码', 'reset-pwd':'找回密码', 'game-start':'开局', 'game-end':'结算',
+  ach:'成就', 'save-cloud':'云存档', 'hall-upload':'上榜', quit:'退出对局', load:'读档'
+};
+let evRows = [];
+async function loadEvents() {
+  const kw = encodeURIComponent($('evKw').value.trim());
+  const act = $('evAct').value || 'all';
+  const r = await api('/api/admin/events?kw=' + kw + '&act=' + encodeURIComponent(act) + '&limit=200');
+  if (!r.ok) { say('msgEv', r.error || '读取失败', false); return; }
+  evRows = r.rows || [];
+  $('evCount').textContent = '共 ' + r.total + ' 条' + (evRows.length < r.total ? '（显示最近 ' + evRows.length + ' 条）' : '');
+  const opts = ['<option value="all">全部行为</option>'].concat((r.acts || []).map(a =>
+    '<option value="' + esc(a.act) + '">' + esc(EV_NAME[a.act] || a.act) + '（' + a.c + '）</option>')).join('');
+  if ($('evAct').innerHTML !== opts) { const keep = act; $('evAct').innerHTML = opts; $('evAct').value = keep; }
+  $('evBody').innerHTML = evRows.length ? evRows.map(x =>
+    '<tr><td>' + fdate(x.ts) + '</td><td>' + esc(x.name || '游客') + '</td><td>' + esc(x.ip || '') +
+    '</td><td>' + esc(EV_NAME[x.act] || x.act) + '</td><td>' + esc(x.detail || '') + '</td></tr>').join('')
+    : '<tr><td colspan="5" class="hint">还没有记录</td></tr>';
+  say('msgEv', '', true);
+}
+$('btnEv').onclick = () => loadEvents();
+$('evKw').onkeydown = e => { if (e.key === 'Enter') loadEvents(); };
+$('evAct').onchange = () => loadEvents();
+$('btnEvCsv').onclick = () => {
+  if (!evRows.length) { say('msgEv', '没有可导出的记录', false); return; }
+  const q = v => '"' + String(v == null ? '' : v).replace(/"/g, '""') + '"';
+  const csv = ['时间,玩家,IP,行为,详情'].concat(evRows.map(x =>
+    [fdate(x.ts), x.name || '游客', x.ip || '', EV_NAME[x.act] || x.act, x.detail || ''].map(q).join(','))).join('\n');
+  const a = document.createElement('a');
+  a.href = 'data:text/csv;charset=utf-8,' + encodeURIComponent('\ufeff' + csv);
+  a.download = '行为日志-' + new Date().toISOString().slice(0, 10) + '.csv';
+  a.click();
+  say('msgEv', '已导出 ' + evRows.length + ' 条', true);
+};
+$('btnEvClear').onclick = async () => {
+  if (!confirm('清空全部玩家行为日志？不可恢复。')) return;
+  const r = await api('/api/admin/events', { method: 'DELETE' });
+  if (r.ok) { say('msgEv', '已清空', true); loadEvents(); } else say('msgEv', r.error || '失败', false);
+};
+
+async function loadAccount() {
+  const r = await api('/api/admin/account');
+  if (!r.ok) return;
+  $('accLine').textContent = '登录账号：' + r.acc;
+  $('accEmailLine').textContent = r.hasEmail
+    ? ('当前找回邮箱：' + r.emailMasked + (r.verified ? '（已验证）' : '（未验证，建议重新绑定）'))
+    : '当前找回邮箱：未绑定 —— 忘记密码时收不到验证码';
+  if (!$('aeMail').value) $('aeMail').value = r.email || '';
+}
+$('btnAeCode').onclick = async () => {
+  const email = $('aeMail').value.trim();
+  if (!email) { say('msgAe', '先填要绑定的邮箱', false); return; }
+  const r = await api('/api/admin/email/code', { method: 'POST', body: JSON.stringify({ email }) });
+  if (!r.ok) { say('msgAe', r.error || '发送失败', false); return; }
+  say('msgAe', r.mailed
+    ? '验证码已发到 ' + email + '，10 分钟内有效'
+    : '发件箱还没配授权码，这次验证码是：' + (r.code || '') + '（配好发件箱后会走真实邮件）', true);
+};
+$('btnAeBind').onclick = async () => {
+  const email = $('aeMail').value.trim(), code = $('aeCode').value.trim();
+  if (!email || !code) { say('msgAe', '邮箱和验证码都要填', false); return; }
+  const r = await api('/api/admin/email', { method: 'POST', body: JSON.stringify({ email, code }) });
+  if (r.ok) {
+    $('aeCode').value = ''; say('msgAe', '已绑定 ' + r.emailMasked + '，忘记密码时验证码会发到这里', true);
+    loadAccount();
+  } else say('msgAe', r.error || '绑定失败', false);
+};
+
 async function loadMail() {
   const r = await api('/api/admin/mail');
   if (!r.ok) return;
@@ -292,6 +419,29 @@ async function loadUsers() {
     (u.fails24 >= 5 ? '<button class="ghost" data-act="unlock" data-id="' + u.id + '">解锁</button>' : '') +
     '</td></tr>').join('') || '<tr><td colspan="8" class="hint">没有账号</td></tr>';
 }
+
+/* ---------------- 服务与接口 ---------------- */
+async function loadSys() {
+  try {
+    const r = await api('/api/admin/sys');
+    if (!r.ok) { $('sysInfo').textContent = r.error || '取不到服务信息'; return; }
+    $('sysInfo').innerHTML =
+      '服务：本机 ' + location.origin.replace(/^https?:\/\//, '') + '（端口 ' + r.port + '）<br>' +
+      '数据库：' + r.db + '<br>' +
+      '账号 ' + r.users + ' 个 · 榜单记录 ' + r.hall + ' 条 · 云端存档 ' + r.saves + ' 份 · Node ' + r.node;
+  } catch (e) { $('sysInfo').textContent = '取不到服务信息：' + e.message; }
+}
+$('btnSys').onclick = loadSys;
+$('btnPing').onclick = async () => {
+  const t0 = Date.now();
+  try {
+    const r = await fetch('/api/ping', { cache: 'no-store' });
+    const j = await r.json();
+    if (j && j.ok) say('msg6', '已连通 · 延迟 ' + (Date.now() - t0) + 'ms · 榜单 ' + j.hall + ' 条', true);
+    else say('msg6', '连上了但返回异常', false);
+  } catch (e) { say('msg6', '连不上服务：' + e.message + '（服务没起？）', false); }
+  loadSys();
+};
 
 $('btnUserRefresh').onclick = loadUsers;
 $('btnUserSearch').onclick = loadUsers;

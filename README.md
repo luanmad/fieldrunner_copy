@@ -1,5 +1,11 @@
 # Fieldrunners 复刻 · 单文件 HTML 塔防
 
+> **Mac 上双击 `start.command` 提示「已损坏，无法打开」？** 不是文件坏了，是浏览器下载带的隔离标记。
+> 终端里跑一次：`cd 解压目录 && bash fix-mac.sh`，之后就能双击。
+> 不想双击也行：终端里 `cd 解压目录 && node server/server.js`。
+
+
+
 用原生 Canvas 2D + WebAudio 从零复刻《Fieldrunners（坚守阵地）》核心玩法：**用塔当墙折弯路径**，让同一段地形被反复穿过。
 整份游戏只有一个 `index.html`（约 217 KB），无框架、无构建、无外部依赖，双击即可玩。
 
@@ -11,19 +17,38 @@ open index.html          # macOS，双击也行
 
 ## 运行（本机完整服务：游戏 + PK 榜 + 账号 + 存档 + 接力档）
 
-需要 Node 22 以上（用内置的 `node:sqlite`，不用装任何依赖）。
+需要 Node 22 以上（用内置的 `node:sqlite`，不用装任何依赖、不用 npm install）。
 
 ```bash
-./start.command          # macOS 双击即可；默认端口 8788
-./stop.command           # 停掉
+./start.command   # macOS：Finder 里双击
+./start.sh        # macOS / Linux：终端里跑
+start.bat         # Windows：双击
+./stop.command    # macOS 停止；Linux 用 ./stop.sh
 ```
+
+默认端口 **8787**（要换就用 `PORT=9000 ./start.sh`）。
 
 启动后：
 
-- 游戏：`http://localhost:8788/` —— 页面由同一个 Node 进程托管，`/api/*` 同源，不用填任何服务器地址
-- 管理台：`http://localhost:8788/admin` —— 默认 `admin` / `drf.13810109`，进去先改密码、配发件箱
-- 手机同 Wi-Fi 想一起玩：`http://<Mac 的局域网 IP>:8788/`（系统设置 → 网络里看 IP）
+- 游戏：`http://localhost:8787/` —— 页面和 `/api/*` 同一个 Node 进程，前端自动同源连接，玩家不用填任何服务器地址
+- 管理台：`http://localhost:8787/admin` —— 默认 `admin` / `drf.13810109`，进去先改密码、配发件箱
+- 手机同 Wi-Fi 想一起玩：`http://<Mac 的局域网 IP>:8787/`（系统设置 → 网络里看 IP）
 - 数据库：`server/data/hall.db`（SQLite 单文件，备份直接拷走）
+
+服务没起时，设置面板「在线服务」会显示「连不上」，游戏仍可离线单机玩（存档只在浏览器本地）。
+
+## 目录
+
+```
+index.html            游戏本体（前端，单文件）
+assets/               图集等静态资源
+server/server.js      后端：静态托管 + PK 榜 + 存档 + 接力档 + 管理接口
+server/auth.js        账号体系（注册/登录/JWT/验证码/限流）
+server/admin.html     管理台页面（/admin）
+server/README.md      接口表与账号体系说明
+start.command/.sh/.bat  启动脚本
+stop.command/.sh        停止脚本
+```
 
 `index.html` 与 `assets/` 必须放在同一目录下，图片走相对路径 `./assets/sprite-atlas.png`。
 
@@ -112,6 +137,24 @@ cd tools && python3 build_atlas8.py       # 需 numpy / pillow / scipy
 ```bash
 # 在浏览器控制台注入后：
 # __bot('normal', 150000)   // 参数：easy | normal | hard，最大步数
+```
+
+## 部署到 Linux（Ubuntu 26.04 + nginx + Cloudflare）
+
+线上版本跑在 Ubuntu 机器上：`Cloudflare(fr.okppt.cc) → nginx → Node 127.0.0.1:8787`。
+完整的安装、证书、备份、升级回滚、故障排查见 **[docs/部署运维.md](docs/部署运维.md)**。
+
+`deploy/` 目录现成可用：
+
+| 文件 | 用途 |
+|---|---|
+| `fr.service` | systemd 单元（frgame 用户、只绑 127.0.0.1、轻量加固） |
+| `nginx-fr.okppt.cc.conf` | nginx 站点配置（与同机 ppt.okppt.cc 共存） |
+| `deploy.sh` | 服务器端更新：解包 → 备份 → 覆盖（跳过数据库）→ 重启 → 健康检查 → 失败回滚 |
+| `backup.sh` | SQLite 热备份，保留 14 天 |
+
+```bash
+sudo bash /opt/fr/deploy/deploy.sh /root/坚守阵地复刻版-vX.Y.Z-ubuntu.tar.gz
 ```
 
 ## 已知限制

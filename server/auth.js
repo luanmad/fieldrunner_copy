@@ -15,6 +15,7 @@ const MAX_FAIL_WINDOW = 24 * 3600 * 1000;
 
 module.exports = function setup(ctx) {
   const { db, now, clean, int, audit, sendMail, setting, setSetting, DEV_SHOW_CODE, okJson, readBody } = ctx;
+  const eventLog = ctx.eventLog || (() => {});
 
   /* ---------------- 表 ---------------- */
   db.exec(`
@@ -375,6 +376,7 @@ module.exports = function setup(ctx) {
         .run(name, email, email, hashPwd(pwd), '{}', 'user', now(), now(), now());
       const u = userById(r.lastInsertRowid);
       audit(ip, 'user-register', true, name + '/' + email);
+      eventLog(req, ip, 'register', email, u);
       const sess = issueSession(res, u, req);
       return json(res, Object.assign({ ok: true, user: pubUser(u) }, sess)), true;
     }
@@ -387,11 +389,12 @@ module.exports = function setup(ctx) {
       const acc = clean(b.account || b.email || b.name || '', 64).trim();
       const pwd = String(b.pwd || '');
       const u = userByAccount(acc);
-      if (!u) { rec(null, acc, ip, 0); return fail(res, '账号或密码不正确', 401), true; }
+      if (!u) { rec(null, acc, ip, 0); eventLog(req, ip, 'login-fail', '账号不存在：' + acc); return fail(res, '账号或密码不正确', 401), true; }
       const locked = assertNotLocked(u);
       if (locked) { rec(u.id, acc, ip, 0); return fail(res, locked, 423), true; }
       if (!checkPwd(pwd, u.pwd)) {
         rec(u.id, acc, ip, 0);
+        eventLog(req, ip, 'login-fail', '密码不对：' + acc, u);
         const fails = db.prepare('SELECT COUNT(*) AS c FROM login_attempt WHERE uid = ? AND ok = 0 AND ts > ?')
           .get(u.id, u.last_login || now() - MAX_FAIL_WINDOW).c;
         const left = 5 - fails;
@@ -403,6 +406,7 @@ module.exports = function setup(ctx) {
       u.last_login = now();
       const sess = issueSession(res, u, req);
       audit(ip, 'user-login', true, u.name);
+      eventLog(req, ip, 'login', '账号 ' + u.name, u);
       return json(res, Object.assign({ ok: true, user: pubUser(u) }, sess)), true;
     }
 
@@ -426,6 +430,7 @@ module.exports = function setup(ctx) {
       }
       clearCookie(res, 'fr_at', '/');
       clearCookie(res, 'fr_rt', '/api/auth');
+      eventLog(req, ip, 'logout', '');
       return json(res, { ok: true }), true;
     }
 
@@ -444,8 +449,38 @@ module.exports = function setup(ctx) {
       for (const k of ['nick', 'gender', 'age', 'city', 'sign', 'avatar']) {
         if (pr[k] != null) out[k] = clean(String(pr[k]), k === 'sign' ? 60 : 24);
       }
+      let oldPr = {};
+      try { oldPr = JSON.parse(u.profile || '{}') || {}; } catch (e) {}
+      const oldNick = String(oldPr.nick || u.name || '').trim();
       db.prepare('UPDATE users SET profile = ?, updated = ? WHERE id = ?').run(JSON.stringify(out), now(), u.id);
-      return json(res, { ok: true, profile: out }), true;
+      let renamed = null;
+      const newNick = String(out.nick || '').trim();
+      if (newNick) {
+        // 旧名字可能有两个来源：改之前的昵称、登录名（没设昵称时用的就是登录名）
+        const oldNames = Array.from(new Set([oldNick, String(u.name || '').trim()]))
+          .filter(n => n && n !== newNick);
+        const better = (a, b2) => (a.score > b2.score) || (a.score === b2.score && a.wave > b2.wave) ||
+          (a.score === b2.score && a.wave === b2.wave && a.win > b2.win);
+        for (const name of oldNames) {
+          try {
+            const oldRow = db.prepare('SELECT * FROM hall WHERE name = ?').get(name);
+            if (!oldRow) continue;
+            const clash = db.prepare('SELECT * FROM hall WHERE name = ?').get(newNick);
+            if (!clash) db.prepare('UPDATE hall SET name = ?, updated = ? WHERE id = ?').run(newNick, now(), oldRow.id);
+            else {
+              if (better(oldRow, clash)) {
+                db.prepare(`UPDATE hall SET score=?,ms=?,lives=?,money=?,wave=?,map=?,diff=?,mode=?,mut=?,win=?,relay=?,kills=?,leaks=?,shot=?,saved=?,date=?,updated=? WHERE id=?`)
+                  .run(oldRow.score, oldRow.ms, oldRow.lives, oldRow.money, oldRow.wave, oldRow.map, oldRow.diff, oldRow.mode, oldRow.mut,
+                    oldRow.win, oldRow.relay, oldRow.kills, oldRow.leaks, oldRow.shot, oldRow.saved, oldRow.date, now(), clash.id);
+              }
+              db.prepare('DELETE FROM hall WHERE id = ?').run(oldRow.id);
+            }
+            renamed = renamed || { from: name, to: newNick };
+          } catch (e) { audit(ip, 'nick-sync', false, String(e && e.message)); }
+        }
+        try { db.prepare('UPDATE saves SET owner = ? WHERE uid = ?').run(newNick, u.id); } catch (e) {}
+      }
+      return json(res, { ok: true, profile: out, renamed }), true;
     }
 
     /* --- 自助改密 --- */
@@ -462,6 +497,7 @@ module.exports = function setup(ctx) {
       db.prepare('UPDATE users SET pwd = ?, must_change = 0, updated = ? WHERE id = ?').run(hashPwd(next), now(), u.id);
       db.prepare('UPDATE auth_session SET revoked = 1 WHERE uid = ?').run(u.id);   // 其他设备下线
       audit(ip, 'user-change-pwd', true, u.name);
+      eventLog(req, ip, 'change-pwd', '账号 ' + u.name, u);
       const sess = issueSession(res, userById(u.id), req);
       return json(res, Object.assign({ ok: true, user: pubUser(userById(u.id)) }, sess)), true;
     }
@@ -482,6 +518,7 @@ module.exports = function setup(ctx) {
       db.prepare('UPDATE users SET pwd = ?, must_change = 0, updated = ? WHERE id = ?').run(hashPwd(pwd), now(), u.id);
       db.prepare('UPDATE auth_session SET revoked = 1 WHERE uid = ?').run(u.id);
       audit(ip, 'user-reset-pwd', true, u.name);
+      eventLog(req, ip, 'reset-pwd', '账号 ' + u.name + ' 用邮箱重置', u);
       const sess = issueSession(res, u, req);
       return json(res, Object.assign({ ok: true, user: pubUser(u) }, sess)), true;
     }

@@ -1,0 +1,33 @@
+[Unit]
+Description=坚守阵地复刻版 (Fieldrunners) - 游戏 + 榜单服务
+Documentation=file:/opt/fr/docs/部署运维.md
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=frgame
+Group=frgame
+WorkingDirectory=/opt/fr
+Environment=NODE_ENV=production
+Environment=PORT=8787
+Environment=HOST_BIND=127.0.0.1
+# 首次部署可临时给一个初始管理员密码；上线后请在后台改密，并把这一行删掉
+# Environment=ADMIN_PWD=ChangeMe_8chars
+ExecStart=/usr/bin/node server/server.js
+Restart=always
+RestartSec=3
+TimeoutStopSec=10
+
+# --- 轻量加固 ---
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/opt/fr/server/data
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=fr-game
+
+[Install]
+WantedBy=multi-user.target

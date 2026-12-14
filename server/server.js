@@ -103,7 +103,16 @@ CREATE TABLE IF NOT EXISTS audit(
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   ts INTEGER, ip TEXT, act TEXT, ok INTEGER, note TEXT
 );
+CREATE TABLE IF NOT EXISTS event(
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  ts INTEGER, ip TEXT, uid INTEGER, name TEXT, act TEXT, detail TEXT, ua TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_event_ts ON event(ts);
 `);
+try { db.exec('ALTER TABLE admin ADD COLUMN email_verified INTEGER NOT NULL DEFAULT 0'); } catch (e) {}
+try { db.exec('ALTER TABLE admin ADD COLUMN bind_code TEXT'); } catch (e) {}
+try { db.exec('ALTER TABLE admin ADD COLUMN bind_exp INTEGER NOT NULL DEFAULT 0'); } catch (e) {}
+try { db.exec('ALTER TABLE admin ADD COLUMN bind_email TEXT'); } catch (e) {}
 try { db.exec('ALTER TABLE hall ADD COLUMN saved INTEGER NOT NULL DEFAULT 0'); } catch (e) {}
 try { db.exec('ALTER TABLE hall ADD COLUMN relay INTEGER NOT NULL DEFAULT 0'); } catch (e) {}
 if (!db.prepare('SELECT 1 FROM admin WHERE id = 1').get()) {
@@ -148,6 +157,26 @@ const audit = (ip, act, ok, note) => {
     .run(now(), ip, act, ok ? 1 : 0, clean(note, 200)); } catch (e) {}
 };
 
+/* ---------------- 玩家行为日志 ---------------- */
+const EV_KEEP = 20000;
+let evCount = 0;
+function eventLog(req, ip, act, detail, who) {
+  try {
+    let uid = who && who.id ? who.id : 0, name = who && who.name ? who.name : '';
+    if (!uid) {
+      const t = ((req && req.headers && req.headers.authorization) || '').replace(/^Bearer\s+/i, '');
+      if (t && AUTH) { try { const u = AUTH.userByToken(t); if (u) { uid = u.id; name = u.name; } } catch (e) {} }
+    }
+    const ua = clean((req && req.headers && req.headers['user-agent']) || '', 120);
+    db.prepare('INSERT INTO event(ts,ip,uid,name,act,detail,ua) VALUES(?,?,?,?,?,?,?)')
+      .run(now(), clean(ip || '', 64), uid, clean(name, 32), clean(act, 24), clean(detail, 240), ua);
+    if (++evCount % 50 === 0) {
+      const top = db.prepare('SELECT MAX(id) AS m FROM event').get();
+      if (top && top.m > EV_KEEP) db.prepare('DELETE FROM event WHERE id < ?').run(top.m - EV_KEEP);
+    }
+  } catch (e) {}
+}
+
 /* ---------------- 排行规则（与前端一致） ---------------- */
 function better(a, b) {                       // a 是否优于 b
   if (a.score !== b.score) return a.score > b.score;
@@ -159,7 +188,7 @@ function better(a, b) {                       // a 是否优于 b
   if (am !== bm) return am < bm;             // 用时只在前几项全同分时才比较
   return !a.saved && !!b.saved;              // 完全同分时，正式结局优先于中途存档
 }
-const ORDER = 'ORDER BY score DESC, wave DESC, win DESC, lives DESC, money DESC, CASE WHEN ms > 0 THEN ms ELSE 999999999999 END ASC';
+const ORDER = 'ORDER BY saved ASC, score DESC, wave DESC, win DESC, lives DESC, money DESC, CASE WHEN ms > 0 THEN ms ELSE 999999999999 END ASC';
 
 const ROW_FIELDS = 'id,name,score,ms,lives,money,wave,map,diff,mode,mut,win,relay,kills,leaks,saved,date,length(coalesce(shot,\'\')) AS shotLen';
 
@@ -258,9 +287,10 @@ function sendMail(to, subject, text) {
 let AUTH = null;
 
 /* ---------------- 管理员会话 ---------------- */
-AUTH = require('./auth.js')({ db, now, clean, int, audit, sendMail, setting, setSetting, DEV_SHOW_CODE, okJson, readBody });
+AUTH = require('./auth.js')({ db, now, clean, int, audit, sendMail, setting, setSetting, DEV_SHOW_CODE, okJson, readBody, eventLog });
 
 const sessions = new Map();     // token -> {exp, uid}（uid 为空表示管理员）
+const evThrottle = new Map();   // ip -> 上次记录事件时间
 const newToken = () => crypto.randomBytes(24).toString('hex');
 const auth = req => {
   const t = (req.headers.authorization || '').replace(/^Bearer\s+/i, '') ||
@@ -276,11 +306,15 @@ const codeOk = (code) => {
 };
 const clearCode = () => db.prepare('UPDATE admin SET code = NULL, code_exp = 0 WHERE id = 1').run();
 const lastCodeAt = { t: 0 };
+const lastBindCode = { t: 0 };
+const EMAIL_RE = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
 
 async function issueCode(ip, reason) {
   if (now() - lastCodeAt.t < 60000) return { error: '发得太频繁，请 1 分钟后再试' };
   lastCodeAt.t = now();
   const a = getAdmin();
+  const target = (a.email || mailCfg().to || '').trim();
+  if (!target) return { error: '还没绑定找回邮箱：登录后台 →「账号与找回邮箱」先绑定一个常用邮箱' };
   const code = String(Math.floor(100000 + Math.random() * 900000));
   db.prepare('UPDATE admin SET code = ?, code_exp = ? WHERE id = 1').run(code, now() + 10 * 60 * 1000);
   audit(ip, 'send-code', true, reason || '');
@@ -317,6 +351,8 @@ const server = http.createServer(async (req, res) => {
   try {
     /* 静态：管理后台 */
     if (p === '/admin' || p === '/admin/') {
+      const local = /^(127\.0\.0\.1|::1|::ffff:127\.0\.0\.1)$/.test(String(req.socket.remoteAddress || ''));
+      if (!local && process.env.ADMIN_OPEN !== '1') { res.writeHead(404, { 'content-type': 'text/plain; charset=utf-8' }); res.end('not found'); return; }
       const html = fs.readFileSync(path.join(__dirname, 'admin.html'), 'utf8');
       res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
       return res.end(html);
@@ -333,15 +369,17 @@ const server = http.createServer(async (req, res) => {
 
     /* 榜单：前 10 */
     if (p === '/api/hall' && req.method === 'GET') {
-      const rows = db.prepare('SELECT ' + ROW_FIELDS + ' FROM hall ' + ORDER + ' LIMIT 10').all();
-      const count = db.prepare('SELECT COUNT(*) AS c FROM hall').get().c;
+      const rows = db.prepare('SELECT ' + ROW_FIELDS + ' FROM hall WHERE COALESCE(saved,0) = 0 ' + ORDER + ' LIMIT 10').all();
+      const count = db.prepare('SELECT COUNT(*) AS c FROM hall WHERE COALESCE(saved,0) = 0').get().c;
       return okJson(res, { ok: true, count, max: HALL_MAX, rows });
     }
 
     /* 提交成绩 */
     if (p === '/api/hall' && req.method === 'POST') {
       const body = await readBody(req);
+      try { eventLog(req, ip, 'hall-upload', (body.rec && (body.rec.map + '/' + body.rec.diff + '/' + body.rec.mode + ' 波' + (body.rec.wave || 0))) || ''); } catch (e) {}
       const name = clean(body.name, 16).trim() || '无名氏';
+      const fromName = clean(body.fromName, 16).trim();
       const r = body.rec || {};
       const rec = {
         name,
@@ -377,11 +415,15 @@ const server = http.createServer(async (req, res) => {
           rec.win, rec.relay, rec.kills, rec.leaks, rec.shot, rec.saved, rec.date, now(), old.id);
         stored = true;
       }
+      // 改名：同一台设备换名后，把旧名那条（成绩不高于本次）删掉，避免一个人占两行
+      if (fromName && fromName !== name) {
+        try { db.prepare('DELETE FROM hall WHERE name = ? AND score <= ?').run(fromName, rec.score); } catch (e) {}
+      }
       // 只留最好的 HALL_MAX 条
       db.prepare(`DELETE FROM hall WHERE id NOT IN (
         SELECT id FROM hall ${ORDER} LIMIT ${HALL_MAX})`).run();
-      const row = db.prepare('SELECT id,score,win,ms,lives,money FROM hall WHERE name = ?').get(name);
-      const rankRow = row ? db.prepare(`SELECT COUNT(*) AS c FROM hall WHERE (score, win,
+      const row = db.prepare('SELECT id,score,win,ms,lives,money,saved FROM hall WHERE name = ?').get(name);
+      const rankRow = row ? db.prepare(`SELECT COUNT(*) AS c FROM hall WHERE COALESCE(saved,0) = 0 AND (score, win,
         CASE WHEN ms > 0 THEN -ms ELSE 1e12 END, lives, money) > (?,?,?,?,?)`).get(
         row.score, row.win, row.ms > 0 ? -row.ms : 1e12, row.lives, row.money) : { c: 0 };
       return okJson(res, { ok: true, stored, rank: rankRow.c + 1, id: row ? row.id : null });
@@ -466,11 +508,107 @@ const server = http.createServer(async (req, res) => {
       return okJson(res, { ok: true });
     }
 
+    /* 玩家：行为上报（开局 / 结算 / 成就） */
+    if (p === '/api/event' && req.method === 'POST') {
+      const b = await readBody(req);
+      const act = clean(b.act || '', 24).trim();
+      const ALLOW = ['game-start', 'game-end', 'ach', 'quit', 'load'];
+      if (!ALLOW.includes(act)) return okJson(res, { ok: false, error: '未知行为' });
+      const key = 'ev:' + ip;
+      const last = evThrottle.get(key) || 0;
+      if (now() - last < 800) return okJson(res, { ok: true, skipped: true });
+      evThrottle.set(key, now());
+      eventLog(req, ip, act, clean(b.detail || '', 200));
+      return okJson(res, { ok: true });
+    }
+
+    /* 管理员：玩家行为日志 */
+    if (p === '/api/admin/events' && req.method === 'GET') {
+      if (!auth(req)) return okJson(res, { ok: false, error: '登录已过期' }, 401);
+      const kw = clean(url.searchParams.get('kw') || '', 48).trim();
+      const act = clean(url.searchParams.get('act') || '', 24).trim();
+      const lim = Math.min(500, Math.max(20, Number(url.searchParams.get('limit')) || 200));
+      const where = [], args = [];
+      if (kw) { where.push('(name LIKE ? OR ip LIKE ? OR detail LIKE ?)'); args.push('%' + kw + '%', '%' + kw + '%', '%' + kw + '%'); }
+      if (act && act !== 'all') { where.push('act = ?'); args.push(act); }
+      const sql = 'SELECT * FROM event' + (where.length ? ' WHERE ' + where.join(' AND ') : '') + ' ORDER BY id DESC LIMIT ' + lim;
+      const rows = db.prepare(sql).all(...args);
+      const total = db.prepare('SELECT COUNT(*) AS c FROM event').get().c;
+      const acts = db.prepare('SELECT act, COUNT(*) AS c FROM event GROUP BY act ORDER BY c DESC').all();
+      return okJson(res, { ok: true, rows, total, acts });
+    }
+    if (p === '/api/admin/events' && req.method === 'DELETE') {
+      if (!auth(req)) return okJson(res, { ok: false, error: '登录已过期' }, 401);
+      db.prepare('DELETE FROM event').run();
+      audit(ip, 'events-clear', true, '');
+      return okJson(res, { ok: true });
+    }
+
+    /* 管理员：账号与找回邮箱 */
+    if (p === '/api/admin/account' && req.method === 'GET') {
+      if (!auth(req)) return okJson(res, { ok: false, error: '登录已过期' }, 401);
+      const a = getAdmin();
+      const email = (a.email || '').trim();
+      return okJson(res, {
+        ok: true, acc: a.acc, email, emailMasked: email ? mask(email) : '',
+        hasEmail: !!email, verified: !!(a.email_verified | 0), mailReady: !!mailCfg().pass
+      });
+    }
+    if (p === '/api/admin/email/code' && req.method === 'POST') {
+      if (!auth(req)) return okJson(res, { ok: false, error: '登录已过期' }, 401);
+      const b = await readBody(req);
+      const email = clean(b.email || '', 64).trim().toLowerCase();
+      if (!EMAIL_RE.test(email)) return okJson(res, { ok: false, error: '邮箱格式不对' });
+      if (now() - lastBindCode.t < 60000) return okJson(res, { ok: false, error: '发得太频繁，请 1 分钟后再试' });
+      lastBindCode.t = now();
+      const code = String(Math.floor(100000 + Math.random() * 900000));
+      db.prepare('UPDATE admin SET bind_code = ?, bind_exp = ?, bind_email = ? WHERE id = 1')
+        .run(code, now() + 10 * 60 * 1000, email);
+      let mailed = false;
+      try {
+        await sendMail(email, '坚守阵地 · 管理员找回邮箱绑定',
+          '【坚守阵地】绑定管理员找回邮箱的验证码：' + code + '\n10 分钟内有效。如非本人操作请忽略。');
+        mailed = true;
+      } catch (e) {
+        console.log('[邮件未发出]', e.message);
+        console.log('[绑定验证码]', code, '（发件箱未配置，验证码直接显示在后台页面）');
+      }
+      const out = { ok: true, mailed, email };
+      if (DEV_SHOW_CODE || !mailCfg().pass) out.code = code;
+      return okJson(res, out);
+    }
+    if (p === '/api/admin/email' && req.method === 'POST') {
+      if (!auth(req)) return okJson(res, { ok: false, error: '登录已过期' }, 401);
+      const b = await readBody(req);
+      const email = clean(b.email || '', 64).trim().toLowerCase();
+      const code = String(b.code || '').trim();
+      if (!EMAIL_RE.test(email)) return okJson(res, { ok: false, error: '邮箱格式不对' });
+      const a = getAdmin();
+      if (!a.bind_code || !(a.bind_exp > now())) return okJson(res, { ok: false, error: '验证码已过期，请重新发送' });
+      if ((a.bind_email || '') !== email) return okJson(res, { ok: false, error: '邮箱改过了，请重新发送验证码' });
+      if (String(a.bind_code) !== code) return okJson(res, { ok: false, error: '验证码不对' });
+      db.prepare('UPDATE admin SET email = ?, email_verified = 1, bind_code = NULL, bind_exp = 0, bind_email = NULL, updated = ? WHERE id = 1')
+        .run(email, now());
+      audit(ip, 'admin:bind-email', true, email);
+      return okJson(res, { ok: true, email, emailMasked: mask(email) });
+    }
+
     /* 管理员：档案库全部记录 */
     if (p === '/api/archive' && req.method === 'GET') {
       if (!auth(req)) return okJson(res, { ok: false, error: '登录已过期' }, 401);
       const rows = db.prepare('SELECT ' + ROW_FIELDS + ' FROM hall ' + ORDER).all();
       return okJson(res, { ok: true, count: rows.length, rows });
+    }
+
+    /* 管理员：服务/接口信息（后台「服务与接口」卡用） */
+    if (p === '/api/admin/sys' && req.method === 'GET') {
+      if (!auth(req)) return okJson(res, { ok: false, error: '登录已过期' }, 401);
+      const cnt = t => { try { return db.prepare('SELECT COUNT(*) AS c FROM ' + t).get().c; } catch (e) { return 0; } };
+      return okJson(res, {
+        ok: true, port: PORT, db: DB_PATH, node: process.version,
+        users: cnt('users'), hall: cnt('hall'), saves: cnt('saves'),
+        hallMax: HALL_MAX, uptime: Math.round(process.uptime())
+      });
     }
 
     /* 管理员：清空 */
@@ -530,9 +668,10 @@ const server = http.createServer(async (req, res) => {
       }
       if (req.method === 'POST') {
         const b = await readBody(req);
-        const name = clean(b.name, 12).trim() || '存档';
+        const name = clean(b.name, 255).trim() || '存档';
         const data = String(b.data || '');
         if (!data || data.length > 900000) return okJson(res, { ok: false, error: '存档内容为空或过大' });
+        eventLog(req, ip, 'save-cloud', name + (b.pub === 0 ? ' · 私有' : ' · 公开'), u);
         const shot = clean(b.shot, 200000);
         const meta = metaOf(b.meta);
         const pub = b.pub === 0 ? 0 : 1;
@@ -622,7 +761,10 @@ const server = http.createServer(async (req, res) => {
     if (p === '/api/admin/mail-test' && req.method === 'POST') {
       if (!auth(req)) return okJson(res, { ok: false, error: '登录已过期' }, 401);
       try {
-        await sendMail(mailCfg().to, '坚守阵地 · 发件箱测试', '这是一封测试邮件，收到说明发件箱配置可用。');
+        const a = getAdmin();
+        const to = (a.email || mailCfg().to || '').trim();
+        if (!to) return okJson(res, { ok: false, error: '还没有收件邮箱：先绑定找回邮箱或填写收码邮箱' });
+        await sendMail(to, '坚守阵地 · 发件箱测试', '这是一封测试邮件，收到说明发件箱配置可用。');
         return okJson(res, { ok: true, mailed: true });
       } catch (e) { return okJson(res, { ok: false, error: String(e.message || e) }); }
     }
@@ -671,7 +813,7 @@ function mask(s) {
   return a[0] + '***' + a.slice(i);
 }
 
-server.listen(PORT, () => {
+server.listen(PORT, process.env.HOST_BIND || '0.0.0.0', () => {
   console.log('排行榜后端已启动： http://127.0.0.1:' + PORT);
   console.log('管理后台：        http://127.0.0.1:' + PORT + '/admin');
   console.log('管理员账号：' + ADMIN_ACC + '（改密接口见 README）');
