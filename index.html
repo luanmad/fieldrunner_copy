@@ -751,6 +751,20 @@ function muzzlePoint(t, def) {
   const a = towerRot(t);
   return { x: t.x + mx * Math.cos(a) - my * Math.sin(a), y: t.y + mx * Math.sin(a) + my * Math.cos(a) };
 }
+/* 激光塔有两个射击口（贴图里左右各一个发光口）：
+   取贴图局部的 (±0.14w, -0.30h) 两点，随塔头一起旋转到世界坐标 */
+function laserNozzles(t, def) {
+  const d = def || TOWERS[t.key];
+  const z = sprSize(d.sprTower, d.sprScale || 0.8);
+  const a = towerRot(t);
+  const ca = Math.cos(a), sa = Math.sin(a);
+  const out = [];
+  for (const sx of [-0.155, 0.155]) {
+    const lx = sx * z.w, ly = -0.36 * z.h;
+    out.push({ x: t.x + lx * ca - ly * sa, y: t.y + lx * sa + ly * ca });
+  }
+  return out;
+}
 function muzzleDist(def) {
   if (!def || !def.sprTower) return 24;
   const z = sprSize(def.sprTower, def.sprScale || 0.78);
@@ -1836,8 +1850,11 @@ function updateTowers(dt) {
       sfx('frost');
     } else if (def.kind === 'laser') {
       damageEnemy(target, lvl(def.dmg, t) * amm(target));
-      G.fx.push({ type: 'laser', x1: t.x + Math.cos(t.angle) * 15, y1: t.y + Math.sin(t.angle) * 15,
-        x2: target.x, y2: target.y, life: .11, max: .11, color: def.accent });
+      const nz = laserNozzles(t, def);
+      for (const p of nz) {
+        G.fx.push({ type: 'laser', x1: p.x, y1: p.y, x2: target.x, y2: target.y,
+          life: .11, max: .11, color: def.accent, thin: 1 });
+      }
       if (Math.random() < .4) impactSparks(target.x, target.y, 1);
       sfx('laser');
     } else if (def.kind === 'projectile' || def.kind === 'mortar') {
@@ -2615,8 +2632,12 @@ function drawTower(t) {
     }
     ctx.restore();
     if (t.flash > 0) {
-      const mp = muzzlePoint(t, def);
-      glowSpot(ctx, mp.x, mp.y, 12, '255,220,150', Math.min(1, t.flash * 6));
+      if (def.kind === 'laser') {
+        for (const p of laserNozzles(t, def)) glowSpot(ctx, p.x, p.y, 9, '255,220,150', Math.min(1, t.flash * 6));
+      } else {
+        const mp = muzzlePoint(t, def);
+        glowSpot(ctx, mp.x, mp.y, 12, '255,220,150', Math.min(1, t.flash * 6));
+      }
     }
   } else {
     drawTowerShape(ctx, t.key, t.x, t.y, t.angle, t.level, t.flash,
@@ -3251,7 +3272,7 @@ function drawFx() {
     } else if (f.type === 'laser') {
       ctx.save();
       ctx.globalCompositeOperation = 'lighter';
-      const w0 = 3.6 * (.55 + a * .45);
+      const w0 = 3.6 * (.55 + a * .45) * (f.thin ? .72 : 1);
       ctx.globalAlpha = a * .22;
       ctx.strokeStyle = f.color; ctx.lineWidth = w0 * 2.6; ctx.lineCap = 'round';
       ctx.beginPath(); ctx.moveTo(f.x1, f.y1); ctx.lineTo(f.x2, f.y2); ctx.stroke();
