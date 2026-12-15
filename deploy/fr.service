@@ -1,14 +1,14 @@
 [Unit]
 Description=坚守阵地复刻版 (Fieldrunners) - 游戏 + 榜单服务
-Documentation=file:/opt/fr/docs/部署运维.md
+# 手册见程序目录下 docs/部署运维.md
 After=network-online.target
 Wants=network-online.target
 
 [Service]
 Type=simple
-User=frgame
-Group=frgame
-WorkingDirectory=/opt/fr
+User=okppt
+Group=okppt
+WorkingDirectory=/opt/app/games/fieldrunnes
 Environment=NODE_ENV=production
 Environment=PORT=8787
 Environment=HOST_BIND=127.0.0.1
@@ -24,7 +24,7 @@ NoNewPrivileges=true
 PrivateTmp=true
 ProtectSystem=strict
 ProtectHome=true
-ReadWritePaths=/opt/fr/server/data
+ReadWritePaths=/opt/app/games/fieldrunnes/server/data
 StandardOutput=journal
 StandardError=journal
 SyslogIdentifier=fr-game

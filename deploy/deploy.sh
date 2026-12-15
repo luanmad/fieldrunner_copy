@@ -2,18 +2,21 @@
 # ============================================================
 #  坚守阵地复刻版 —— 服务器端更新脚本
 #  用法（root）：
-#     bash deploy.sh /root/fieldrunners-vX.Y.Z.tar.gz
+#     bash deploy.sh /root/坚守阵地复刻版-vX.Y.Z-ubuntu.tar.gz
+#  程序目录 /opt/app/games/fieldrunnes，运行用户 okppt（与 ppt.okppt.cc 共用同一用户）
 #  做的事：解包 -> 备份旧目录 -> rsync 覆盖（保留数据）-> 重启 -> 健康检查
 #  失败自动回滚到备份目录。
 # ============================================================
 set -euo pipefail
 
 PKG="${1:-}"
-APP_DIR="/opt/fr"
+APP_DIR="/opt/app/games/fieldrunnes"
+RUN_USER="okppt"
+RUN_GROUP="okppt"
 SVC="fr-game"
 TMP="$(mktemp -d)"
 STAMP="$(date +%Y%m%d-%H%M%S)"
-BAK="/opt/fr.bak-$STAMP"
+BAK="/opt/app/games/fieldrunnes.bak-$STAMP"
 
 say() { printf '\033[36m[deploy]\033[0m %s\n' "$*"; }
 die() { printf '\033[31m[deploy] %s\033[0m\n' "$*" >&2; exit 1; }
@@ -42,7 +45,7 @@ rsync -a --delete \
   --exclude 'assets/gen/' \
   "$SRC/" "$APP_DIR/"
 
-chown -R frgame:frgame "$APP_DIR"
+chown -R "$RUN_USER:$RUN_GROUP" "$APP_DIR"
 chmod 750 "$APP_DIR/server/data"
 
 say "启动服务"
@@ -64,7 +67,7 @@ else
   systemctl stop "$SVC" 2>/dev/null || true
   if [ -d "$BAK" ]; then
     rsync -a --delete --exclude 'server/data/' "$BAK/" "$APP_DIR/"
-    chown -R frgame:frgame "$APP_DIR"
+    chown -R "$RUN_USER:$RUN_GROUP" "$APP_DIR"
     systemctl start "$SVC"
     say "已回滚到上一版"
   else

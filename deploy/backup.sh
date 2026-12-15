@@ -6,7 +6,7 @@
 # ============================================================
 set -euo pipefail
 
-DB="/opt/fr/server/data/hall.db"
+DB="/opt/app/games/fieldrunnes/server/data/hall.db"
 DST="/var/backups/fr"
 KEEP=14
 STAMP="$(date +%Y%m%d-%H%M%S)"

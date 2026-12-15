@@ -141,20 +141,20 @@ cd tools && python3 build_atlas8.py       # 需 numpy / pillow / scipy
 
 ## 部署到 Linux（Ubuntu 26.04 + nginx + Cloudflare）
 
-线上版本跑在 Ubuntu 机器上：`Cloudflare(fr.okppt.cc) → nginx → Node 127.0.0.1:8787`。
+线上版本跑在 Ubuntu 机器上：`Cloudflare(fr.okppt.cc) → nginx → Node 127.0.0.1:8787`，装在 `/opt/app/games/fieldrunnes`，运行用户 `okppt`。
 完整的安装、证书、备份、升级回滚、故障排查见 **[docs/部署运维.md](docs/部署运维.md)**。
 
 `deploy/` 目录现成可用：
 
 | 文件 | 用途 |
 |---|---|
-| `fr.service` | systemd 单元（frgame 用户、只绑 127.0.0.1、轻量加固） |
+| `fr.service` | systemd 单元（okppt 用户、只绑 127.0.0.1、轻量加固） |
 | `nginx-fr.okppt.cc.conf` | nginx 站点配置（与同机 ppt.okppt.cc 共存） |
 | `deploy.sh` | 服务器端更新：解包 → 备份 → 覆盖（跳过数据库）→ 重启 → 健康检查 → 失败回滚 |
 | `backup.sh` | SQLite 热备份，保留 14 天 |
 
 ```bash
-sudo bash /opt/fr/deploy/deploy.sh /root/坚守阵地复刻版-vX.Y.Z-ubuntu.tar.gz
+sudo bash /opt/app/games/fieldrunnes/deploy/deploy.sh /root/坚守阵地复刻版-vX.Y.Z-ubuntu.tar.gz
 ```
 
 ## 已知限制
