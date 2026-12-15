@@ -4070,11 +4070,22 @@ function isLocalHost(h) {
   return h === 'localhost' || h === '127.0.0.1' || h === '::1' || h === '[::1]' ||
     /^192\.168\./.test(h) || /^10\./.test(h) || /^172\.(1[6-9]|2\d|3[01])\./.test(h);
 }
+/* 页面可能被挂在子路径下（nginx 反代到 /tower/fieldrunners-copy/，
+   此时接口是 /tower/fieldrunners-copy/api/...，不能直接用域名根） */
+function appBasePath() {
+  try {
+    let p = location.pathname || '/';
+    p = p.replace(/\/[^\/]*\.html?$/i, '');   // 去掉 /index.html
+    p = p.replace(/\/+$/, '');                // 去掉结尾斜杠
+    return p === '' ? '' : p;
+  } catch (e) { return ''; }
+}
 function selfHostBase() {
   try {
     if (!/^https?:$/.test(location.protocol)) return '';
-    if (isLocalHost(location.hostname)) return location.origin;
-    if (SB_OK) return location.origin;
+    const base = location.origin + appBasePath();
+    if (isLocalHost(location.hostname)) return base;
+    if (SB_OK) return base;
   } catch (e) {}
   return '';
 }
@@ -4084,12 +4095,13 @@ async function probeSelfHost(force) {
   let proto = '';
   try { proto = location.protocol; } catch (e) {}
   if (!/^https?:$/.test(proto)) { SB_DONE = true; return false; }
+  const probeBase = location.origin + appBasePath();
   if (isLocalHost(location.hostname)) { SB_OK = true; SB_DONE = true; return true; }
   SB_BUSY = true;
   try {
     const ctl = new AbortController();
     const tm = setTimeout(() => ctl.abort(), 3000);
-    const r = await fetch(location.origin + '/api/ping', { signal: ctl.signal, cache: 'no-store' });
+    const r = await fetch(probeBase + '/api/ping', { signal: ctl.signal, cache: 'no-store' });
     clearTimeout(tm);
     if (r && r.ok) {
       const j = await r.json().catch(() => null);
