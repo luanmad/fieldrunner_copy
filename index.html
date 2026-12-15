@@ -441,7 +441,7 @@
     .towerWrap{gap:8px;}
     #towerbar{grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;}
     .tbtn{min-height:78px;max-height:none;padding:6px 3px;gap:2px;}
-    .tbtn canvas{width:32px;height:32px;}
+    .tbtn canvas{width:32px!important;height:32px!important;}
     .tbtn span{font-size:11.5px;} .tbtn u{font-size:9px;} .tbtn em{font-size:10px;padding:2px 6px;}
     #panel{width:100%;max-height:30vh;font-size:11.5px;}
     .keyhint{display:none;}
@@ -459,8 +459,8 @@
     /* 竖屏：整张地图必须看得全，靠「按住拖动微调」来提升点选精度 */
     canvas#cv{width:100%;height:auto;}
   }
-  /* ===== 手机横屏（矮屏）：地图吃满高度，塔栏挪到右侧一列 ===== */
-  @media (orientation:landscape) and (max-height:560px){
+  /* ===== 横屏（手机 + 平板）：地图吃满高度，塔栏挪到右侧一列 ===== */
+  @media (orientation:landscape) and (max-height:830px){
     html,body{height:100%;overflow:hidden;position:fixed;inset:0;width:100%;}
     #app{max-width:none;width:100%;height:100%;padding:0;
       padding-left:env(safe-area-inset-left);padding-right:env(safe-area-inset-right);}
@@ -480,14 +480,34 @@
     #bottom{grid-area:side;width:auto;flex-direction:column;padding:5px 6px;gap:5px;overflow:hidden;}
     .towerWrap{gap:5px;flex:none;}
     #towerbar{grid-template-columns:repeat(2,minmax(0,1fr));gap:4px;}
-    .tbtn{min-height:40px;max-height:none;padding:3px 4px;gap:2px;flex-direction:row;justify-content:flex-start;}
-    .tbtn canvas{width:20px;height:20px;flex:none;}
-    .tbtn span{font-size:9px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0;}
+    .tbtn{min-height:48px;max-height:none;padding:4px 6px;gap:4px;flex-direction:row;justify-content:flex-start;}
+    .tbtn canvas{width:26px!important;height:26px!important;flex:none;}
+    .tbtn span{font-size:10px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0;}
     .tbtn em{font-size:8.5px;margin-left:auto;flex:none;padding:1px 5px;}
     .tbtn u{display:none;} .tbtn i{display:none;}
     #panel{width:100%;max-height:none;flex:1;min-height:0;font-size:10px;padding:6px 7px;line-height:1.5;}
     #panel .t{font-size:11px;}
     .keyhint{display:none;}
+  }
+  /* 小屏横屏（手机）：卡片更紧凑，保证 8 座塔名字都能看全 */
+  @media (orientation:landscape) and (max-width:940px) and (max-height:830px){
+    #bottom{padding:6px;gap:6px;}
+    #towerbar{grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;}
+    .tbtn{padding:3px 5px;gap:3px;}
+    .tbtn canvas{width:24px!important;height:24px!important;}
+    .tbtn span{font-size:9.5px;}
+    .tbtn em{font-size:8px;padding:1px 4px;}
+  }
+  /* 平板横屏（屏更宽更高）：塔栏还是右侧一列，但卡片放大一点更好点 */
+  @media (orientation:landscape) and (min-width:1000px) and (max-height:830px){
+    .frame{grid-template-columns:minmax(0,1fr) clamp(250px,30vw,360px);}
+    #bottom{padding:8px 10px;gap:8px;}
+    #towerbar{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;}
+    .tbtn{min-height:62px;padding:6px 9px;gap:6px;border-radius:9px;}
+    .tbtn canvas{width:34px!important;height:34px!important;}
+    .tbtn span{font-size:12.5px;white-space:nowrap;overflow:visible;text-overflow:clip;}
+    .tbtn em{font-size:10px;padding:2px 7px;}
+    #panel{font-size:11px;}
   }
 
 #wavebox b.capfull{color:#ff9a5a}
@@ -3985,7 +4005,8 @@ function anonMerge(list) {
   const arr = [...m.values()].sort(hallRank).slice(0, 60).map(r => Object.assign({}, r, { shot: '' }));
   try { localStorage.setItem(ANON_KEY, JSON.stringify(arr)); } catch (e) {}
 }
-/* 计时口径迁移已在下线版本里完成；此处保留版本标记，但不再清除任何本地榜单数据 */
+/* v1.0.16：修复横屏（手机/平板）塔栏溢出——icon 尺寸被行内样式锁死 68px 导致卡片巨大、只显示 2 列且第 8 座塔看不到；改为 media query 用 !important 生效，横屏统一右侧一列 2×4 全部可见。
+   /* 计时口径迁移已在下线版本里完成；此处保留版本标记，但不再清除任何本地榜单数据 */
 try {
   if (localStorage.getItem('fr.tick.v') !== '2') {
     localStorage.setItem('fr.tick.v', '2');
