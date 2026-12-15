@@ -813,6 +813,24 @@ function mask(s) {
   return a[0] + '***' + a.slice(i);
 }
 
+/* 端口被占用 / 无权限时给出可操作的提示，而不是甩一屏 stack（systemd 里更好排查） */
+server.on('error', (err) => {
+  const code = err && err.code;
+  if (code === 'EADDRINUSE') {
+    console.error('\n[fr] 启动失败：端口 ' + PORT + ' 已被占用（EADDRINUSE）');
+    console.error('[fr] 查看占用者：sudo ss -lntp | grep ' + PORT);
+    console.error('[fr] 情况 A · 本站残留进程：sudo systemctl stop fr-game，再 kill 掉那个 PID，然后 start');
+    console.error('[fr] 情况 B · 端口被别的业务（如 ppt.okppt.cc）占着：给本服务换 PORT，并同步改 nginx 的 proxy_pass/upstream');
+    console.error('[fr] 情况 C · 装了两个 unit（fr.service 与 fr-game.service）：systemctl disable --now 掉不用的那个\n');
+    process.exit(78);
+  }
+  if (code === 'EACCES') {
+    console.error('\n[fr] 启动失败：没有权限绑定端口 ' + PORT + '（1024 以下端口需要 root 或 CAP_NET_BIND_SERVICE）\n');
+    process.exit(77);
+  }
+  throw err;
+});
+
 server.listen(PORT, process.env.HOST_BIND || '0.0.0.0', () => {
   console.log('排行榜后端已启动： http://127.0.0.1:' + PORT);
   console.log('管理后台：        http://127.0.0.1:' + PORT + '/admin');

@@ -37,6 +37,22 @@ fi
 say "停止服务"
 systemctl stop "$SVC" 2>/dev/null || true
 
+# 端口若还被本项目的手动残留进程占着（例如试跑过 node server/server.js），先清掉，
+# 否则新进程会 EADDRINUSE 并进入无限重启。
+PORT_NO="${PORT:-8787}"
+sleep 1
+for pid in $(ss -lntp "sport = :$PORT_NO" 2>/dev/null | grep -o 'pid=[0-9]*' | cut -d= -f2 | sort -u); do
+  cwd="$(readlink -f "/proc/$pid/cwd" 2>/dev/null || true)"
+  if [ "$cwd" = "$APP_DIR" ]; then
+    say "清理占用 :$PORT_NO 的残留进程 pid=$pid（cwd=$cwd）"
+    kill "$pid" 2>/dev/null || true
+    sleep 1
+  else
+    say "警告：:$PORT_NO 被 pid=$pid（cwd=${cwd:-未知}）占用，不是本项目进程，继续启动可能失败"
+    say "       先看：sudo ss -lntp | grep $PORT_NO"
+  fi
+done
+
 say "覆盖程序文件（保留 server/data 数据库）"
 mkdir -p "$APP_DIR/server/data"
 rsync -a --delete \
