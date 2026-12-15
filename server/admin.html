@@ -223,7 +223,15 @@
 <script>
 const $ = id => document.getElementById(id);
 let token = sessionStorage.getItem('fr.admin.token') || '';
-const api = (p, opt) => fetch(p, Object.assign({ headers: Object.assign(
+/* 挂在子路径下时（如 /tower/fieldrunners/admin），接口必须带上前缀，
+   否则 '/api/admin/login' 会打到站点根目录去（401 就是这么来的） */
+const APPBASE = (() => {
+  let p = location.pathname.replace(/\/+$/, '');
+  if (p.endsWith('/index.html')) p = p.slice(0, -'/index.html'.length);
+  if (p.endsWith('/admin')) p = p.slice(0, -'/admin'.length);
+  return p;
+})();
+const api = (p, opt) => fetch(APPBASE + p, Object.assign({ headers: Object.assign(
   { 'Content-Type': 'application/json' }, token ? { Authorization: 'Bearer ' + token } : {}) }, opt))
   .then(r => r.json());
 
@@ -438,7 +446,7 @@ $('btnSys').onclick = loadSys;
 $('btnPing').onclick = async () => {
   const t0 = Date.now();
   try {
-    const r = await fetch('/api/ping', { cache: 'no-store' });
+    const r = await fetch(APPBASE + '/api/ping', { cache: 'no-store' });
     const j = await r.json();
     if (j && j.ok) say('msg6', '已连通 · 延迟 ' + (Date.now() - t0) + 'ms · 榜单 ' + j.hall + ' 条', true);
     else say('msg6', '连上了但返回异常', false);
