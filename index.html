@@ -4063,15 +4063,48 @@ function apiBase() {
   if (DEFAULT_API) return String(DEFAULT_API).trim().replace(/\/+$/, '');
   return selfHostBase();   // 自己用 server 托管时，同端口就是榜单服务
 }
+/* 同源是否真的有榜单服务：本机/局域网直接认，公网域名要探测一次 /api/ping 才算数
+   （fr.okppt.cc 这类自建站点以前会被判成「没连服务器」，注册登录全灰掉） */
+let SB_OK = false, SB_DONE = false, SB_BUSY = false;
+function isLocalHost(h) {
+  return h === 'localhost' || h === '127.0.0.1' || h === '::1' || h === '[::1]' ||
+    /^192\.168\./.test(h) || /^10\./.test(h) || /^172\.(1[6-9]|2\d|3[01])\./.test(h);
+}
 function selfHostBase() {
   try {
     if (!/^https?:$/.test(location.protocol)) return '';
-    const h = location.hostname;
-    if (h === 'localhost' || h === '127.0.0.1' || h === '::1' || h === '[::1]' ||
-        /^192\.168\./.test(h) || /^10\./.test(h) || /^172\.(1[6-9]|2\d|3[01])\./.test(h)) return location.origin;
+    if (isLocalHost(location.hostname)) return location.origin;
+    if (SB_OK) return location.origin;
   } catch (e) {}
   return '';
 }
+async function probeSelfHost(force) {
+  if (SB_BUSY) return SB_OK;
+  if (!force && SB_DONE) return SB_OK;
+  let proto = '';
+  try { proto = location.protocol; } catch (e) {}
+  if (!/^https?:$/.test(proto)) { SB_DONE = true; return false; }
+  if (isLocalHost(location.hostname)) { SB_OK = true; SB_DONE = true; return true; }
+  SB_BUSY = true;
+  try {
+    const ctl = new AbortController();
+    const tm = setTimeout(() => ctl.abort(), 3000);
+    const r = await fetch(location.origin + '/api/ping', { signal: ctl.signal, cache: 'no-store' });
+    clearTimeout(tm);
+    if (r && r.ok) {
+      const j = await r.json().catch(() => null);
+      SB_OK = !!(j && j.ok);
+    }
+  } catch (e) { SB_OK = false; }
+  SB_BUSY = false; SB_DONE = true;
+  if (SB_OK) {
+    try { if (typeof syncAcctBtn === 'function') syncAcctBtn(); } catch (e) {}
+    try { if (curOv === 'acct' || curOv === 'slots') showOverlay(curOv); } catch (e) {}
+  }
+  return SB_OK;
+}
+/* 页面一起来就探一次，玩家点「账号」之前基本已经就绪 */
+setTimeout(() => { probeSelfHost(false); }, 300);
 async function apiJson(path, opt) {
   const base = apiBase(); if (!base) return null;
   const r = await fetch(base + path, Object.assign({
@@ -4924,8 +4957,17 @@ function showOverlay(kind) {
     };
     if (!online) {
       ovcard.innerHTML = '<h1>账号 <span>ACCOUNT</span></h1>' +
-        '<p class="hint">账号存在 PK 榜服务器上，现在没连服务器，登录 / 注册都用不了。<br>本机自托管时地址会自动指向当前端口。</p>' +
-        '<div class="go"><button class="big" id="acBack">返回</button></div>';
+        '<p class="hint">账号存在 PK 榜服务器上，现在没连服务器，登录 / 注册都用不了。<br>' +
+        '如果你是在自己的服务器上打开：确认 nginx 已把 <b>/api/</b> 反代到 Node（8787），并且 <b>/api/ping</b> 能返回 <b>{"ok":true}</b>，然后点下面的「重试连接」。</p>' +
+        '<div class="go"><button class="big" id="acRetry">重试连接</button>' +
+        '<button class="big sec" id="acBack">返回</button></div>';
+      const rb = document.getElementById('acRetry');
+      if (rb) rb.onclick = async () => {
+        rb.disabled = true; rb.textContent = '正在连接…';
+        const ok = await probeSelfHost(true);
+        if (ok) showOverlay('acct');
+        else { rb.disabled = false; rb.textContent = '重试连接'; toast('还是连不上，检查 /api/ping'); }
+      };
       document.getElementById('acBack').onclick = acctBack;
     const onEnter = (ids, btn) => ids.forEach(id => {
       const el = document.getElementById(id);
