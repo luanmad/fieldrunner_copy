@@ -62,6 +62,19 @@
 发件箱还没配授权码时，验证码会直接显示在后台页面上（只有本机能看见），
 配好 SMTP 授权码后就走真实邮件。
 
+【默认账号与发件箱（v1.0.12 更新）】
+管理员账号 admin，初始密码 Admin@123456；老库若从没改过密码，升级后会自动变成这个。
+发件邮箱 / 收码邮箱：luanmad_catdefense@163.com，授权码已内置（NUrJHwWHR6PQtds8）。
+163 侧必须开启 SMTP 服务，否则发信会报 550 User has no permission。
+忘了密码：sudo -u okppt node -e "const{DatabaseSync}=require('node:sqlite');const d=new DatabaseSync('/opt/app/games/fieldrunners/server/data/hall.db');d.prepare('UPDATE admin SET pwd=?,fail=0 WHERE id=1').run('Admin@123456')"
+
+【战斗中防息屏（v1.0.12 新增）】
+开局后自动申请屏幕常亮（Wake Lock），暂停、结算、退出战斗后自动释放；
+切到别的标签页再切回来会重新申请。手机看塔防终于不会中途黑屏了。
+
+【激光塔外观（v1.0.12 更新）】
+改成一根中央激光炮筒 + 两侧尾翼装饰，光束从炮口正中射出。
+
 【玩法规则速查（想打到 100 波先看这段）】
 1. 对空：八种塔都能打空中，但效率差很多 ——
      导弹 100%、激光 100%（主防空）

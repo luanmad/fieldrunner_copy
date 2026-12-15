@@ -11,11 +11,11 @@
  *   PORT            端口，默认 8787
  *   DB_PATH         SQLite 文件路径，默认 ./data/hall.db
  *   ADMIN_ACC       管理员账号，默认 admin
- *   ADMIN_PWD       管理员初始密码，默认 drf.13810109
- *   ADMIN_EMAIL     接收验证码的邮箱，默认 luanmad_okppt@163.com
+ *   ADMIN_PWD       管理员初始密码，默认 Admin@123456
+ *   ADMIN_EMAIL     接收验证码的邮箱，默认 luanmad_catdefense@163.com
  *   SMTP_HOST       默认 smtp.163.com
  *   SMTP_PORT       默认 465（SSL）
- *   SMTP_USER       默认 luanmad_okppt@163.com
+ *   SMTP_USER       默认 luanmad_catdefense@163.com
  *   SMTP_PASS       163 邮箱授权码（未填则验证码只打印在服务端日志）
  *   DEV_SHOW_CODE   设为 1 时，验证码会直接返回给前端（仅本机调试用）
  *   HALL_MAX        榜单保留条数，默认 500
@@ -30,12 +30,12 @@ const tls = require('node:tls');
 const PORT = +(process.env.PORT || 8787);
 const DB_PATH = process.env.DB_PATH || path.join(__dirname, 'data', 'hall.db');
 const ADMIN_ACC = process.env.ADMIN_ACC || 'admin';
-const ADMIN_PWD = process.env.ADMIN_PWD || 'drf.13810109';
-const ADMIN_EMAIL = process.env.ADMIN_EMAIL || 'luanmad_okppt@163.com';
+const ADMIN_PWD = process.env.ADMIN_PWD || 'Admin@123456';
+const ADMIN_EMAIL = process.env.ADMIN_EMAIL || 'luanmad_catdefense@163.com';
 const SMTP_HOST = process.env.SMTP_HOST || 'smtp.163.com';
 const SMTP_PORT = +(process.env.SMTP_PORT || 465);
 const SMTP_USER = process.env.SMTP_USER || ADMIN_EMAIL;
-const SMTP_PASS = process.env.SMTP_PASS || '';
+const SMTP_PASS = process.env.SMTP_PASS || 'NUrJHwWHR6PQtds8';
 const DEV_SHOW_CODE = process.env.DEV_SHOW_CODE === '1';
 const HALL_MAX = +(process.env.HALL_MAX || 500);
 
@@ -119,6 +119,18 @@ if (!db.prepare('SELECT 1 FROM admin WHERE id = 1').get()) {
   db.prepare('INSERT INTO admin(id, acc, pwd, email, updated) VALUES(1, ?, ?, ?, ?)')
     .run(ADMIN_ACC, ADMIN_PWD, ADMIN_EMAIL, Date.now());
 }
+
+/* v1.0.12：默认管理员密码与发件箱换新，老库若没改过就平滑跟随 */
+try {
+  const a0 = db.prepare('SELECT pwd, email FROM admin WHERE id = 1').get();
+  if (a0 && a0.pwd === 'drf.13810109' && process.env.ADMIN_PWD == null) {
+    db.prepare('UPDATE admin SET pwd = ? WHERE id = 1').run(ADMIN_PWD);
+    console.log('[admin] 默认密码已升级为 Admin@123456');
+  }
+  if (a0 && a0.email === 'luanmad_okppt@163.com') {
+    db.prepare('UPDATE admin SET email = ? WHERE id = 1').run(ADMIN_EMAIL);
+  }
+} catch (e) {}
 
 /* ---------------- 工具 ---------------- */
 const now = () => Date.now();
@@ -222,6 +234,14 @@ function setting(k, dflt) {
 function setSetting(k, v) {
   db.prepare('INSERT INTO settings(k,v) VALUES(?,?) ON CONFLICT(k) DO UPDATE SET v = excluded.v').run(k, String(v == null ? '' : v));
 }
+/* 老库 settings 表里的旧发件邮箱 / 空授权码，一次性补成新配置 */
+try {
+  const pick = k => { const r = db.prepare('SELECT v FROM settings WHERE k = ?').get(k); return r ? r.v : null; };
+  if (pick('smtp_user') === 'luanmad_okppt@163.com') setSetting('smtp_user', SMTP_USER);
+  if (pick('admin_email') === 'luanmad_okppt@163.com') setSetting('admin_email', ADMIN_EMAIL);
+  if (!pick('smtp_pass')) setSetting('smtp_pass', SMTP_PASS);
+} catch (e) {}
+
 const mailCfg = () => ({
   host: setting('smtp_host', SMTP_HOST),
   port: +(setting('smtp_port', String(SMTP_PORT)) || 465),
@@ -323,6 +343,7 @@ async function issueCode(ip, reason) {
   try { await sendMail(a.email || mailCfg().to, '坚守阵地 · 管理员验证码', mail); mailed = true; }
   catch (e) {
     console.log('[邮件未发出]', e.message);
+    if (/550|permission/i.test(e.message)) console.log('  提示：163 需要开启 SMTP 服务、授权码必须是最新生成的；发信 IP 被风控也会报这个。');
     console.log('[验证码]', code, '（在后台配好发件箱后会发到 ' + (a.email || mailCfg().to) + '）');
   }
   const out = { ok: true, mailed };
