@@ -233,6 +233,10 @@
   .slotrow .sinfo{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px;}
   .slotrow .sinfo b{font-size:13px;color:#f2f7fc;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
   .slotrow .sinfo span{font-size:10.5px;color:#8b95a3;font-weight:600;}
+  .stags{display:flex;flex-wrap:wrap;gap:4px;margin:1px 0 1px;}
+  .stags i{font-style:normal;font-size:10px;font-weight:700;color:#a9b6c6;line-height:15px;
+    background:rgba(255,255,255,.055);border:1px solid rgba(255,255,255,.09);border-radius:5px;padding:1px 5px;white-space:nowrap;}
+  .stags i.hot{color:#ffc879;background:rgba(255,150,40,.14);border-color:rgba(255,150,40,.34);}
   .btn.sm{padding:5px 9px;font-size:11.5px;}
   .sw{display:inline-flex;align-items:center;gap:5px;cursor:pointer;user-select:none;flex:none;}
   .sw input{display:none;}
@@ -1091,7 +1095,7 @@ async function slotSave(rawName, pub, hallName, localOnly, allowOver) {
   let cloud = null;
   if (acctOn() && apiBase()) {
     cloud = await cloudSavePut(name, data, {
-      map: G.map, diff: G.diff, mode: G.mode, wave: G.wave || 0, score: Math.round(G.score) || 0,
+      map: G.map, diff: G.diff, mode: G.mode, mut: G.mut || 'none', wave: G.wave || 0, score: Math.round(G.score) || 0,
       lives: G.lives, money: Math.round(G.money) || 0, ms: Math.round((G.playT || 0) * 1000),
       towers: G.towers.length, ts: Date.now()
     }, shot, pub === true);
@@ -3991,6 +3995,16 @@ function hallRank(a, b) {
   return am - bm;
 }
 function hallSorted() { return hallAll().filter(r => !r.saved).slice().sort(hallRank); }
+/* 存档标签：地图 / 难度 / 模式 / 挑战（四项固定顺序，方便一眼比对） */
+function saveTagHTML(d) {
+  d = d || {};
+  const map = MAPS[d.map] ? MAPS[d.map].name : (d.map ? String(d.map) : '草地');
+  const df  = DIFFS[d.diff] ? DIFFS[d.diff].name : '普通';
+  const md  = MODES[d.mode] ? MODES[d.mode].name : (d.mode ? String(d.mode) : '经典 30 波');
+  const mt  = MUTS[d.mut] ? MUTS[d.mut].name : '标准';
+  return '<span class="stags"><i>' + hallEsc(map) + '</i><i>' + hallEsc(df) + '</i>'
+    + '<i>' + hallEsc(md) + '</i><i' + (mt === '标准' ? '' : ' class="hot"') + '>' + hallEsc(mt) + '</i></span>';
+}
 function hallEsc(t) { return String(t).replace(/[<>&"]/g, c => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;', '"': '&quot;' }[c])); }
 /* 榜单称号：和成就联动，写进记录一起排 */
 function hallTags(r, rank) {
@@ -4342,7 +4356,11 @@ function showOverlay(kind) {
     try { saved = JSON.parse(lsGet('fr.save.v1') || 'null'); } catch (e) {}
     const hasSave = !!(saved && saved.wave > 0);
     const ebest = +(lsGet('fr_endless_best') || 0);
-    const saveInfo = (hasSave ? (' · 存档：' + (MAPS[saved.map] ? MAPS[saved.map].name : '草地') + ' 第 ' + saved.wave + ' 波') : '')
+    const saveInfo = (hasSave ? (' · 存档：' + (MAPS[saved.map] ? MAPS[saved.map].name : '草地')
+        + ' · ' + (DIFFS[saved.diff] ? DIFFS[saved.diff].name : '普通')
+        + (MODES[saved.mode] && saved.mode !== 'classic' ? ' · ' + MODES[saved.mode].name : '')
+        + (MUTS[saved.mut] && saved.mut !== 'none' ? ' · ' + MUTS[saved.mut].name : '')
+        + ' · 第 ' + saved.wave + ' 波') : '')
       + (ebest ? (' · 无尽最高：第 ' + ebest + ' 波') : '')
       + (+(lsGet('fr_best') || 0) ? (' · 最高分：' + lsGet('fr_best')) : '');
     const mapBtns = MAP_KEYS.map(k => {
@@ -4749,8 +4767,8 @@ function showOverlay(kind) {
             : ((x.posted || x.hallName) ? '已上榜 · 本机' : '仅本机');
           const col = c ? (c.pub ? '#c9a4ff' : '#8ad86f') : ((x.posted || x.hallName) ? '#8ad86f' : '#8b95a3');
           parts.push('<div class="slotrow"><div class="sinfo"><b>' + hallEsc(x.name) + '</b>' +
-            '<span>' + (MAPS[d.map] ? MAPS[d.map].name : '-') + ' · ' + (DIFFS[d.diff] ? DIFFS[d.diff].name : '-')
-            + ' · 第 ' + (d.wave || 0) + ' 波 · ' + (d.score | 0) + ' 分'
+            saveTagHTML(d) +
+            '<span>第 ' + (d.wave || 0) + ' 波 · ' + (d.score | 0) + ' 分'
             + (d.playT ? ' · 已打 ' + hallTime(d.playT * 1000) : '')
             + ' · <em style="font-style:normal;color:' + col + '">' + chip + '</em></span></div>' +
             (x.archived ? '<span class="btn sm" style="opacity:.55;cursor:default">成绩存档</span>' : '<button class="btn sm" data-load="' + i + '">载入</button>') +
@@ -4760,8 +4778,8 @@ function showOverlay(kind) {
         } else {
           const c = e.c, m = c.meta || {};
           parts.push('<div class="slotrow"><div class="sinfo"><b>' + hallEsc(c.name) + '</b>' +
-            '<span>' + (MAPS[m.map] ? MAPS[m.map].name : '-') + ' · ' + (DIFFS[m.diff] ? DIFFS[m.diff].name : '-')
-            + ' · 第 ' + (m.wave || 0) + ' 波 · ' + (m.score | 0) + ' 分' + (m.ms ? ' · 已打 ' + hallTime(m.ms) : '')
+            saveTagHTML(m) +
+            '<span>第 ' + (m.wave || 0) + ' 波 · ' + (m.score | 0) + ' 分' + (m.ms ? ' · 已打 ' + hallTime(m.ms) : '')
             + ' · <em style="font-style:normal;color:' + (c.pub ? '#c9a4ff' : '#8ad86f') + '">' + (c.pub ? '云端 · 接力档公开' : '云端 · 私密') + '</em></span></div>' +
             '<button class="btn sm" data-cload="' + c.id + '">载入</button>' +
             swPub(c.id, c.pub) +
@@ -4790,7 +4808,7 @@ function showOverlay(kind) {
         b.disabled = true;
         const d = rec.data || {};
         const r = await cloudSavePut(rec.name, rec.data, {
-          map: d.map, diff: d.diff, mode: d.mode, wave: d.wave || 0, score: d.score || 0,
+          map: d.map, diff: d.diff, mode: d.mode, mut: d.mut || 'none', wave: d.wave || 0, score: d.score || 0,
           lives: d.lives, money: Math.round(d.money || 0), ms: Math.round((d.playT || 0) * 1000),
           towers: (d.towers || []).length, ts: rec.ts
         }, rec.shot, !!rec.pub);
@@ -4864,8 +4882,8 @@ function showOverlay(kind) {
       box.innerHTML = list.map(x => {
         const m = x.meta || {};
         return '<div class="slotrow"><div class="sinfo"><b>' + hallEsc(x.name) + '</b>' +
-          '<span>' + hallEsc(x.owner) + ' 提供 · ' + (MAPS[m.map] ? MAPS[m.map].name : '-') + ' · ' + (DIFFS[m.diff] ? DIFFS[m.diff].name : '-')
-          + ' · 第 ' + (m.wave || 0) + ' 波 · 存档分 ' + (m.score | 0)
+          saveTagHTML(m) +
+          '<span>' + hallEsc(x.owner) + ' 提供 · 第 ' + (m.wave || 0) + ' 波 · 存档分 ' + (m.score | 0)
           + (m.ms ? ' · 已打 ' + hallTime(m.ms) : '') + (x.plays ? ' · 接过 ' + x.plays + ' 次' : '') + '</span></div>' +
           '<button class="btn sm" data-relay="' + x.id + '">接力</button></div>';
       }).join('');

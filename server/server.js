@@ -206,7 +206,7 @@ const pubUser = u => AUTH.pubUser(u);
 const metaOf = m => {
   const o = (m && typeof m === 'object') ? m : {};
   return JSON.stringify({
-    map: clean(o.map, 24), diff: clean(o.diff, 24), mode: clean(o.mode, 24),
+    map: clean(o.map, 24), diff: clean(o.diff, 24), mode: clean(o.mode, 24), mut: clean(o.mut, 24),
     wave: int(o.wave, 0, 9999), score: int(o.score, 0, 1e9),
     lives: int(o.lives, 0, 999), money: int(o.money, 0, 1e9),
     ms: int(o.ms, 0, 1e10),
