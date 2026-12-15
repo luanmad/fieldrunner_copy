@@ -8,7 +8,7 @@ Wants=network-online.target
 Type=simple
 User=okppt
 Group=okppt
-WorkingDirectory=/opt/app/games/fieldrunnes
+WorkingDirectory=/opt/app/games/fieldrunners
 Environment=NODE_ENV=production
 Environment=PORT=8787
 Environment=HOST_BIND=127.0.0.1
@@ -24,7 +24,7 @@ NoNewPrivileges=true
 PrivateTmp=true
 ProtectSystem=strict
 ProtectHome=true
-ReadWritePaths=/opt/app/games/fieldrunnes/server/data
+ReadWritePaths=/opt/app/games/fieldrunners/server/data
 StandardOutput=journal
 StandardError=journal
 SyslogIdentifier=fr-game

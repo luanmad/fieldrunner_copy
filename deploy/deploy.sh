@@ -3,20 +3,20 @@
 #  坚守阵地复刻版 —— 服务器端更新脚本
 #  用法（root）：
 #     bash deploy.sh /root/坚守阵地复刻版-vX.Y.Z-ubuntu.tar.gz
-#  程序目录 /opt/app/games/fieldrunnes，运行用户 okppt（与 ppt.okppt.cc 共用同一用户）
+#  程序目录 /opt/app/games/fieldrunners，运行用户 okppt（与 ppt.okppt.cc 共用同一用户）
 #  做的事：解包 -> 备份旧目录 -> rsync 覆盖（保留数据）-> 重启 -> 健康检查
 #  失败自动回滚到备份目录。
 # ============================================================
 set -euo pipefail
 
 PKG="${1:-}"
-APP_DIR="/opt/app/games/fieldrunnes"
+APP_DIR="/opt/app/games/fieldrunners"
 RUN_USER="okppt"
 RUN_GROUP="okppt"
 SVC="fr-game"
 TMP="$(mktemp -d)"
 STAMP="$(date +%Y%m%d-%H%M%S)"
-BAK="/opt/app/games/fieldrunnes.bak-$STAMP"
+BAK="/opt/app/games/fieldrunners.bak-$STAMP"
 
 say() { printf '\033[36m[deploy]\033[0m %s\n' "$*"; }
 die() { printf '\033[31m[deploy] %s\033[0m\n' "$*" >&2; exit 1; }
