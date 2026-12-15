@@ -57,6 +57,9 @@
         <button class="pri" id="btnLogin">登录</button>
         <button class="ghost" id="btnForgot">忘记密码</button>
       </div>
+      <p class="hint" style="margin:10px 0 0">忘了密码、或发件箱发不出邮件时，在服务器上执行：
+        <code>sudo -u okppt node server.js --reset-admin --pwd=Admin@123456</code>
+        （先 <code>systemctl stop fr-game</code>，改完再 start），会重置密码并清零错误次数。</p>
     </div>
     <div id="codeBox" class="hide">
       <label>邮箱验证码</label>

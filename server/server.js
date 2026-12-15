@@ -120,6 +120,16 @@ if (!db.prepare('SELECT 1 FROM admin WHERE id = 1').get()) {
     .run(ADMIN_ACC, ADMIN_PWD, ADMIN_EMAIL, Date.now());
 }
 
+/* 一次性运维口令：node server.js --reset-admin[ --pwd=xxx]
+   直接改库把管理员密码重置并清掉错误计数/验证码，运行完即退出，不启动服务 */
+if (process.argv.includes('--reset-admin')) {
+  const arg = process.argv.find(a => a.startsWith('--pwd='));
+  const pwd = arg ? arg.slice(6) : ADMIN_PWD;
+  db.prepare('UPDATE admin SET pwd = ?, fail = 0, code = NULL, code_exp = 0, bind_code = NULL, bind_exp = 0 WHERE id = 1').run(pwd);
+  console.log('管理员密码已重置为：', pwd, '（账号', ADMIN_ACC + '，错误计数已清零）');
+  process.exit(0);
+}
+
 /* v1.0.12：默认管理员密码与发件箱换新，老库若没改过就平滑跟随 */
 try {
   const a0 = db.prepare('SELECT pwd, email FROM admin WHERE id = 1').get();
