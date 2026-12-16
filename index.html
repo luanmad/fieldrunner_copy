@@ -706,19 +706,19 @@ const MODES = {
   hundred: { name:'百关长征',   short:'百关', waves:100, desc:'100 波通关' },
   endless: { name:'无尽挑战',   short:'无尽', waves:0,  desc:'无限波次' },
   challenge:{ name:'挑战 · 原版', short:'挑战', waves:100, chal:true,
-              desc:'4 塔 · 2 格射程 · 3 级' }
+              desc:'6 塔 · 原版价 · 2 格' }
 };
 /* ---------- 「挑战 · 原版」参数（对齐 Fieldrunners 的结构性约束） ---------- */
 const CHAL = {
-  pool:   ['gatling', 'goo', 'missile', 'tesla'],
-  price:  { gatling: 5, goo: 10, missile: 20, tesla: 70 },
-  upCost: { gatling: 4, goo: 5,  missile: 15, tesla: 50 },
+  pool:   ['gatling', 'goo', 'missile', 'flame', 'tesla', 'mortar'],
+  price:  { gatling: 5, goo: 10, missile: 20, flame: 50, tesla: 70, mortar: 120 },
+  upCost: { gatling: 4, goo: 5,  missile: 15, flame: 30, tesla: 50, mortar: 70 },
   rngK:   0.78,
   money:  40, lives: 20,
   cntK:   0.34,
-  hpK:    0.55,
-  hpCap:  34,
-  hpLate: 0.15,   // 封顶后每波仍缓慢加血（34 波起），保证 100 波后期还有压力
+  hpK:    1.60,
+  hpCap:  20,
+  hpLate: 0.12,   // 封顶后每波仍缓慢加血（34 波起），保证 100 波后期还有压力
   maxLvl: 3
 };
 function isChalMode() { return !!(G && G.mode === 'challenge'); }
@@ -1356,10 +1356,10 @@ function sellTower(t) {
 /* 挑战 · 原版：单波敌人 6→36 个，靠质量与兵种搭配施压（原版节奏） */
 function buildWaveChal(w) {
   const q = [];
-  const total = Math.min(60, Math.round(6 + w * 0.54));
+  const total = Math.min(64, Math.round(12 + w * 0.52));
   const push = (type, n, gap) => { const m = Math.max(0, Math.round(n)); for (let i = 0; i < m; i++) q.push({ type, gap }); };
   const share = (r, min) => Math.max(min || 0, Math.round(total * r));
-  push('runner', share(0.40, 6), 0.55);
+  push('runner', share(0.40, 8), 0.55);
   if (w >= 3)  push('trooper', share(0.16, 1), 0.62);
   if (w >= 6)  push('moto', share(0.10, 1), 0.55);
   if (w >= 6)  push('shieldman', share(0.07, 1), 0.85);
@@ -4591,7 +4591,7 @@ function showOverlay(kind) {
         '<div class="pickrow"><span>模式</span>' + modeBtns + '</div>' +
         '<div class="pickrow"><span>挑战</span>' + mutBtns + '</div>' +
       '</div>' +
-      (SEL.mode === 'challenge' ? '<p style="color:#e6b45a;font-size:12px;margin:6px 0 0">挑战 · 原版（100 波）：只有加特林 / 黏液 / 导弹 / 电磁四座塔，射程约 2 格，最高 3 级；敌人少而硬、单兵血量 34 波后封顶，压力靠数量与兵种。只有把路绕长磨血才通得过。建议配「困难」。</p>' : '') +
+      (SEL.mode === 'challenge' ? '<p style="color:#e6b45a;font-size:12px;margin:6px 0 0">挑战 · 原版（100 波）：只有 6 座塔，按原版定价——加特林 $5 / 黏液 $10 / 导弹 $20 / 火焰 $50 / 电磁 $70 / 迫击炮 $120；射程约 2 格，最高 3 级。敌人血厚、单兵血量 20 波后缓爬，只有把路绕长磨血才通得过。建议配「困难」。</p>' : '') +
       '<p style="color:#8b95a3;font-size:12px;margin:6px 0 0">' + curMap.desc + saveInfo + '</p>' +
       '<div class="go">' +
         (hasSave ? '<button class="big" id="ovGo">继续第 ' + saved.wave + ' 波</button>' : '') +
