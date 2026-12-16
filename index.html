@@ -1500,7 +1500,7 @@ function endWave() {
    ========================================================= */
 const DODGE_ON = true, DODGE_CHANCE = 0.35;
 let AIR_HP_K = 0.85;                     // 空中单位的血量系数（独立曲线，实测标定）   // 子弹类塔对高速目标的闪避率
-const BAL = { hpLin: 0.14, hpExp: 2.0, hpDiv: 27, killRate: 0.34, bonusBase: 5, bonusPerWave: 1.3, hundredCap: 9, bossHpK: 0.80 };
+const BAL = { hpLin: 0.14, hpExp: 2.0, hpDiv: 27, hpAll: { easy: 1.15, normal: 1.25, hard: 1.35 }, killRate: 0.34, bonusBase: 5, bonusPerWave: 1.3, hundredCap: 9, bossHpK: 0.80 };
 /* 百关长征：不设塔位上限，但前 24 座免维护，之后每座每波收维护费 —— 铺满整张图会被拖垮 */
 const UPK_FREE = 24, UPK_COST = { easy: 3, normal: 5, hard: 7 };
 function priceMul() { return 1; }                      // 保留接口：不做地价上涨
@@ -1546,7 +1546,9 @@ function hpScale(w) {
   // 百关：前期封顶在 9×，40 波之后继续爬坡，避免后期被廉价塔堆死
   const hc = BAL.hundredCap + Math.max(0, w - 40) * 0.20;
   const capped = (G.mode === 'hundred') ? Math.min(raw, hc) : raw;
-  return capped * DIFFS[G.diff].hp;
+  // 全局加厚：按档位给系数，困难最厚（1.35），简单档也抬一点但不至于变天
+  const all = (BAL.hpAll && BAL.hpAll[G.diff] != null) ? BAL.hpAll[G.diff] : 1;
+  return capped * DIFFS[G.diff].hp * all;
 }
 
 function spawnEnemy(typeKey) {
@@ -4578,7 +4580,9 @@ function showOverlay(kind) {
     }).join('');
     const diffBtns = Object.keys(DIFFS).map(k => {
       const d = DIFFS[k];
-      const hpTxt = d.hp === 1 ? '标准血量' : ('怪血 ×' + d.hp.toFixed(2).replace(/0$/, ''));
+      const allK = (BAL.hpAll && BAL.hpAll[k] != null) ? BAL.hpAll[k] : 1;
+      const hpEff = d.hp * allK;                       // 含全局加厚系数，显示的就是实际倍率
+      const hpTxt = Math.abs(hpEff - 1) < 0.005 ? '标准血量' : ('怪血 ×' + hpEff.toFixed(2));
       const cntTxt = d.cnt === 1 ? '标准数量' : ('数量 ×' + d.cnt.toFixed(2).replace(/0$/, ''));
       return '<button class="pbtn wide' + (SEL.diff === k ? ' on' : '') + '" data-act="diff" data-k="' + k + '">'
         + d.name + '<i>❤ ' + d.lives + ' · 初始 $' + d.money + '</i><i>' + hpTxt + ' · ' + cntTxt + '</i></button>';
