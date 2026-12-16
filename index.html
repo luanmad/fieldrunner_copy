@@ -551,6 +551,9 @@
   }
 
 #wavebox b.capfull{color:#ff9a5a}
+#wavebox b.routegood{color:#7fe08a}
+#wavebox b.routemid{color:#ffd166}
+#wavebox b.routepoor{color:#ff7a7a}
 
 .upk{font-size:11px;color:#ffb27a;margin-left:6px;opacity:.9}
 </style>
@@ -1312,6 +1315,22 @@ function hugPathOK(c, r, set) {
       || set.has(c + ',' + (r + 1)) || set.has(c + ',' + (r - 1));
 }
 
+/* 路线长度：和「直冲」比，玩家一眼能看出自己这段迷宫值不值得 */
+let PATH_CACHE = { sig: '', len: 0, straight: 1 };
+function pathStats() {
+  const sig = G.map + '#' + G.towers.length + '#' + G.towers.map(t => t.c * 100 + t.r).join(',');
+  if (PATH_CACHE.sig === sig) return PATH_CACHE;
+  let len = 0, straight = 1e9;
+  for (const e of G.entrances) {
+    const p = findPath(e.c, e.r, GATE.c, GATE.r);
+    if (p) len = Math.max(len, p.length);
+    const d = Math.abs(GATE.c - e.c) + Math.abs(GATE.r - e.r) + 1;
+    straight = Math.min(straight, d);
+  }
+  PATH_CACHE = { sig, len, straight: Math.max(1, straight) };
+  return PATH_CACHE;
+}
+
 function tryPlace(c, r) {
   if (!G.placing) return;
   if (c < 0 || r < 0 || c >= COLS || r >= ROWS) return;
@@ -1521,7 +1540,7 @@ function endWave() {
    ========================================================= */
 const DODGE_ON = true, DODGE_CHANCE = 0.35;
 let AIR_HP_K = 0.85;                     // 空中单位的血量系数（独立曲线，实测标定）   // 子弹类塔对高速目标的闪避率
-const BAL = { hugPath: true, dmgK: 0.78, dmgKChal: 1.30, priceWave: 0.030, priceMax: 2.2, wallPrice: 5, hpLin: 0.14, hpExp: 2.0, hpDiv: 27, hpAll: { easy: 1.15, normal: 1.25, hard: 1.35 }, killRate: 0.34, bonusBase: 5, bonusPerWave: 1.3, hundredCap: 9, bossHpK: 0.80 };
+const BAL = { hugPath: true, rangeK: 0.78, dmgK: 0.78, dmgKChal: 1.30, priceWave: 0.030, priceMax: 2.2, wallPrice: 5, hpLin: 0.14, hpExp: 2.0, hpDiv: 27, hpAll: { easy: 1.15, normal: 1.25, hard: 1.35 }, killRate: 0.34, bonusBase: 5, bonusPerWave: 1.3, hundredCap: 9, bossHpK: 0.80 };
 /* 百关长征：不设塔位上限，但前 24 座免维护，之后每座每波收维护费 —— 铺满整张图会被拖垮 */
 const UPK_FREE = 24, UPK_COST = { easy: 3, normal: 5, hard: 7 };
 /* 塔价随波次上涨：铺满整条路的「塔海」在后期买不起，逼玩家用迷宫换单位火力的覆盖次数 */
@@ -1844,7 +1863,12 @@ function empBlast(e) {
 /* =========================================================
    塔的更新与开火
    ========================================================= */
-function rangeK() { return isChalMode() ? CHAL.rngK : 1; }
+/* 普通模式射程整体收紧（原版约 2 格）：直道上一个塔能盖住的路面变少，
+   火力必须靠「同一个塔反复打同一批敌人」——也就是把路折长，塔才划算 */
+function rangeK() {
+  if (isChalMode()) return CHAL.rngK;
+  return BAL.rangeK == null ? 1 : BAL.rangeK;
+}
 function upgradeRange(t) {
   const def = tdef(t);
   const base = Array.isArray(def.rangeT) ? def.rangeT[1] : def.rangeT;
@@ -3867,7 +3891,14 @@ function rebuildHud() {
   elWave.innerHTML = (G.mode === 'endless'
     ? '波次 <b>' + G.wave + ' · 无尽</b>'
     : '波次 <b>' + G.wave + '/' + (G.totalWaves || TOTAL_WAVES) + '</b>')
-    + (G.towerCap ? ' · 塔 <b class="' + (G.towers.length >= G.towerCap ? 'capfull' : '') + '">' + G.towers.length + '/' + G.towerCap + '</b>' : '');
+    + (G.towerCap ? ' · 塔 <b class="' + (G.towers.length >= G.towerCap ? 'capfull' : '') + '">' + G.towers.length + '/' + G.towerCap + '</b>' : '')
+    + (() => {
+        const ps = pathStats();
+        if (!ps.len) return '';
+        const x = ps.len / ps.straight;
+        const cls = x >= 2.2 ? 'routegood' : (x >= 1.5 ? 'routemid' : 'routepoor');
+        return ' · 路线 <b class="' + cls + '">×' + x.toFixed(1) + '</b>';
+      })();
   elScore.innerHTML = '分数 <b>' + G.score + '</b>';
   for (const b of document.querySelectorAll('.tbtn')) {
     const key = b.dataset.key;
