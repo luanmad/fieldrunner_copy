@@ -891,7 +891,7 @@ const toastEl = document.getElementById('toast');
 /* ---------- 塔数据 ---------- */
 const TOWERS = {
   gatling: { key:'gatling', name:'加特林', cost:5, upCost:4, airMul:0.35, airHit:0.60,
-    dmg:[8,12,16], cd:0.25, rangeT:2.5, kind:'bullet', accent:'#c9d5e2', sprTower:'gatlingTop',
+    dmg:[6,9,13], cd:0.28, rangeT:2.5, kind:'bullet', accent:'#c9d5e2', sprTower:'gatlingTop',
     desc:'高频单体，最便宜的“墙”，前期主力；打空中只有 35% 威力且命中率 60%。' },
   goo: { key:'goo', name:'黏液', cost:10, upCost:5, airMul:0, airSlow:1.0,
     slow:[0.34,0.46,0.58], cd:0.70, dur:2.0, rangeT:2.5, kind:'slow', accent:'#8ce06a', sprTower:'gooTop', sprScale:0.88, bright:1.12, muzzle:[-0.33,-0.04], iconZoom:1.06,
@@ -942,13 +942,13 @@ const GROUP_G = { missile:1.8, flame:2.2, tesla:1.35, mortar:2.3 };
 function valueLabel(t) {
   const def = tdef(t);
   if (def.kind === 'slow' || def.kind === 'frost') return '<span style="color:#8ce06a">控场为主 · 不按 DPS 计价</span>';
-  const per = (lvl(def.dmg, t) / def.cd) / Math.max(1, t.spent);
+  const per = (atkDmg(def, t) / def.cd) / Math.max(1, t.spent);
   const g = GROUP_G[def.key] || 1;
   return '<span style="color:#8ad86f">' + per.toFixed(1) + ' DPS/$</span>' + (g > 1 ? '（群体 ×' + g + '）' : '');
 }
 function valueLabelL1(def) {
   if (def.kind === 'slow' || def.kind === 'frost') return '<span style="color:#8ce06a">控场为主</span>';
-  const per = (def.dmg[0] / def.cd) / Math.max(1, towerPrice(def.key));
+  const per = (atkDmg(def, { level: 1 }) / def.cd) / Math.max(1, towerPrice(def.key));
   const g = GROUP_G[def.key] || 1;
   return '<span style="color:#8ad86f">' + per.toFixed(1) + ' DPS/$</span>' + (g > 1 ? '（群体 ×' + g + '）' : '');
 }
@@ -1142,6 +1142,7 @@ function loadData(data) {
     paused: false, speed: 1, over: false, started: true,
     showGrid: keepGrid, sound: keepSound, time: 0, flash: 0, shake: 0, hurt: 0, banner: null
   };
+  PRICE_WAVE = Math.max(1, G.wave | 0);                    // 读档后塔价按存档波次算
   G.playT = data.playT || 0;
   G.mut = MUTS[data.mut] ? data.mut : 'none';
   G.timeLeft = data.timeLeft != null ? data.timeLeft : null;
@@ -1295,6 +1296,22 @@ function enemyAt(c, r) {
     Math.abs(e.y - (r * TILE + TILE / 2)) < TILE * 0.8);
 }
 
+/* 贴路规则：塔只能建在紧贴当前路面（上下左右任一格是路）的格子上。
+   一条直路的可建格只有上下两排，路被折得越长可建格越多 —— 想堆火力就必须做迷宫。
+   关掉它（BAL.hugPath = false）就回到「整张图随便建」。 */
+function pathCells() {
+  const set = new Set();
+  for (const e of G.entrances) {
+    const p = findPath(e.c, e.r, GATE.c, GATE.r);
+    if (p) for (const q of p) set.add(q.c + ',' + q.r);
+  }
+  return set;
+}
+function hugPathOK(c, r, set) {
+  return set.has((c + 1) + ',' + r) || set.has((c - 1) + ',' + r)
+      || set.has(c + ',' + (r + 1)) || set.has(c + ',' + (r - 1));
+}
+
 function tryPlace(c, r) {
   if (!G.placing) return;
   if (c < 0 || r < 0 || c >= COLS || r >= ROWS) return;
@@ -1304,6 +1321,9 @@ function tryPlace(c, r) {
   const def = TOWERS[G.placing];
   if (G.banned && G.banned.indexOf(def.key) >= 0) return toast('本局禁用 ' + def.name);
   if (G.towerCap && G.towers.length >= G.towerCap) return toast('本局限定 ' + G.towerCap + ' 座塔，先卖掉再建');
+  // $5/$6 的廉价塔是「砖」，整张图随便砌才能折路；其余塔必须贴路（可建格数量直接由路长决定）
+  if (BAL.hugPath && def.cost > BAL.wallPrice && !hugPathOK(c, r, pathCells()))
+    return toast('重火力要贴着路建 —— 先把路折到这儿，或紧挨现有的路');
   const price = towerPrice(def.key);
   if (G.money < price) return toast('资金不足（需要 $' + price + '）');
 
@@ -1435,6 +1455,7 @@ function startWave(early) {
     if (bonus > 0) toast('提前出兵，奖励 $' + bonus);
   }
   G.wave++;
+  PRICE_WAVE = G.wave;                                 // 塔价跟着波次走
   G.spawnQueue = buildWave(G.wave);
   G.spawnTimer = 0.35;
   if (G.escortMode && G.wave % 2 === 1) spawnEscort();
@@ -1500,13 +1521,19 @@ function endWave() {
    ========================================================= */
 const DODGE_ON = true, DODGE_CHANCE = 0.35;
 let AIR_HP_K = 0.85;                     // 空中单位的血量系数（独立曲线，实测标定）   // 子弹类塔对高速目标的闪避率
-const BAL = { hpLin: 0.14, hpExp: 2.0, hpDiv: 27, hpAll: { easy: 1.15, normal: 1.25, hard: 1.35 }, killRate: 0.34, bonusBase: 5, bonusPerWave: 1.3, hundredCap: 9, bossHpK: 0.80 };
+const BAL = { hugPath: true, dmgK: 0.78, dmgKChal: 1.30, priceWave: 0.030, priceMax: 2.2, wallPrice: 5, hpLin: 0.14, hpExp: 2.0, hpDiv: 27, hpAll: { easy: 1.15, normal: 1.25, hard: 1.35 }, killRate: 0.34, bonusBase: 5, bonusPerWave: 1.3, hundredCap: 9, bossHpK: 0.80 };
 /* 百关长征：不设塔位上限，但前 24 座免维护，之后每座每波收维护费 —— 铺满整张图会被拖垮 */
 const UPK_FREE = 24, UPK_COST = { easy: 3, normal: 5, hard: 7 };
-function priceMul() { return 1; }                      // 保留接口：不做地价上涨
+/* 塔价随波次上涨：铺满整条路的「塔海」在后期买不起，逼玩家用迷宫换单位火力的覆盖次数 */
+let PRICE_WAVE = 1;                                    // 由 newGame / startWave 同步，避免初始化期读 G
+function priceMul() {
+  return Math.min(BAL.priceMax, 1 + BAL.priceWave * (Math.max(1, PRICE_WAVE) - 1));
+}
 function towerPrice(key) {
   if (isChalMode() && CHAL.price[key] != null) return CHAL.price[key];
-  return Math.round(TOWERS[key].cost * priceMul());
+  // 廉价墙不随波次涨价，保证「用墙折路」始终是最划算的操作
+  const base = TOWERS[key].cost;
+  return Math.round(base * priceMul());
 }
 function towerUpCost(key) {
   if (isChalMode() && CHAL.upCost[key] != null) return CHAL.upCost[key];
@@ -1828,6 +1855,12 @@ function minRange(t) {
   return Array.isArray(def.rangeT) ? def.rangeT[0] * TILE * rangeK() : 0;
 }
 const lvl = (arr, t) => arr[t.level - 1];
+/* 全局武器威力系数：想整体压塔的输出就只动 BAL.dmgK（战斗与面板共用同一入口） */
+function atkDmg(def, t) {
+  // 普通模式整体削弱火力（逼布局）；挑战模式按原版参数单独放行，不吃这一刀
+  const k = (BAL.dmgK == null ? 1 : BAL.dmgK) * (isChalMode() ? (BAL.dmgKChal || 1) : 1);
+  return lvl(def.dmg, t) * k;
+}
 
 /* 护送模式：补给车沿路径开往基地，敌人靠近就开火打它 */
 function spawnEscort() {
@@ -1953,14 +1986,14 @@ function updateTowers(dt) {
       if (dodged || missed) {
         if (Math.random() < .3) G.floats.push({ x: target.x, y: target.y - target.r - 10,
           text: missed ? '打空' : '闪避', color: '#ffe28a', life: .55, max: .55 });
-      } else hit(e => e === target, lvl(def.dmg, t) * amm(target), target);
+      } else hit(e => e === target, atkDmg(def, t) * amm(target), target);
       sfx('shot');
       G.fx.push({ type: 'flash', x: t.x + Math.cos(t.angle) * 20, y: t.y + Math.sin(t.angle) * 20, life: 0.12, max: 0.12, color: '#ffe9a8' });
     } else if (def.kind === 'chain') {
       const chainList = target.air ? [target]                      // 电弧传不到高空，打空只剩单体
         : [target].concat(targets.filter(e => e !== target).slice(0, 2));
       chainList.forEach((e, i) => {
-        const dmg = lvl(def.dmg, t) * (i === 0 ? 1 : 0.45) * amm(e);
+        const dmg = atkDmg(def, t) * (i === 0 ? 1 : 0.45) * amm(e);
         damageEnemy(e, dmg); statDmg(dmg);
         impactSparks(e.x, e.y, 2);
         G.fx.push({ type: 'bolt', x1: t.x, y1: t.y, x2: e.x, y2: e.y, life: 0.16, max: 0.16, color: '#9ee4ff' });
@@ -1969,7 +2002,7 @@ function updateTowers(dt) {
       sfx('tesla');
     } else if (def.kind === 'flame') {
       for (const e of targets) {
-        const dv = lvl(def.dmg, t) * amm(e);
+        const dv = atkDmg(def, t) * amm(e);
         damageEnemy(e, dv); statDmg(dv);
         impactSparks(e.x, e.y, 2);
         if (e.hp <= 0 && !e.dead) killEnemy(e);
@@ -1981,11 +2014,11 @@ function updateTowers(dt) {
       const fresh = targets.filter(e => !(e.freezeT > 0));
       if (fresh.length) target = fresh[0];
       G.shots.push({ x: t.x, y: t.y, tx: target.x, ty: target.y, target, speed: 880, src: t.key,
-        dmg: lvl(def.dmg, t) * amm(target), slow: lvl(def.freeze, t), slowDur: def.freezeDur || 1.7,
+        dmg: atkDmg(def, t) * amm(target), slow: lvl(def.freeze, t), slowDur: def.freezeDur || 1.7,
         type: 'ice', color: def.accent });
       sfx('frost');
     } else if (def.kind === 'laser') {
-      damageEnemy(target, lvl(def.dmg, t) * amm(target));
+      damageEnemy(target, atkDmg(def, t) * amm(target));
       const p = laserNozzles(t, def)[0];
       G.fx.push({ type: 'laser', x1: p.x, y1: p.y, x2: target.x, y2: target.y,
         life: .11, max: .11, color: def.accent });
@@ -2006,16 +2039,16 @@ function updateTowers(dt) {
         G.shots.push({
           x: ox, y: oy, x0: ox, y0: oy, tx, ty, target,
           t: 0, dur: Math.min(1.0, Math.max(.26, dd / 260)), H: Math.min(58, Math.max(20, dd * .22)),
-          src: t.key, dmg: lvl(def.dmg, t) * amul,
+          src: t.key, dmg: atkDmg(def, t) * amul,
           splash: (def.splashR || 0) * (airT ? 0.6 : 1),
-          splashDmg: lvl(def.dmg, t) * amul, type: 'mortar', color: def.accent
+          splashDmg: atkDmg(def, t) * amul, type: 'mortar', color: def.accent
         });
       } else {
         sfx('missile');
         G.shots.push({
           x: ox, y: oy, tx: target.x, ty: target.y, target,
           speed: 520, src: t.key,
-          dmg: lvl(def.dmg, t) * amul, splash: def.splashR || 0,
+          dmg: atkDmg(def, t) * amul, splash: def.splashR || 0,
           splashDmg: lvl(def.splashDmg, t) * amul,
           type: 'projectile', color: def.accent
         });
@@ -3976,7 +4009,7 @@ function renderPanel() {
     const t = G.selected, def = tdef(t);
     const dmgLine = def.kind === 'slow'
       ? '减速 <b>' + Math.round(lvl(def.slow, t) * 100) + '%</b>'
-      : '伤害 <b>' + lvl(def.dmg, t) + '</b>';
+      : '伤害 <b>' + Math.round(atkDmg(def, t)) + '</b>';
     p.innerHTML =
       '<div class="t">' + def.name + ' · Lv ' + t.level + '</div>' +
       (t.level >= 3 && !t.branch && !isChalMode() ? branchHTML(t) : '') +
@@ -3984,9 +4017,9 @@ function renderPanel() {
       '<div class="row"><span>对空</span><b>' + airLabel(def) + '</b></div>' +
       '<div class="row"><span>攻击间隔</span><b>' + def.cd.toFixed(2) + 's</b></div>' +
       '<div class="row"><span>' + (def.kind === 'slow' ? '减速' : '单发伤害') + '</span>' +
-        '<b>' + (def.kind === 'slow' ? Math.round(lvl(def.slow, t) * 100) + '%' : lvl(def.dmg, t)) + '</b></div>' +
+        '<b>' + (def.kind === 'slow' ? Math.round(lvl(def.slow, t) * 100) + '%' : Math.round(atkDmg(def, t))) + '</b></div>' +
       (def.kind === 'slow' ? '' :
-        '<div class="row"><span>单体 DPS</span><b>' + Math.round(lvl(def.dmg, t) / def.cd) + '</b></div>') +
+        '<div class="row"><span>单体 DPS</span><b>' + Math.round(atkDmg(def, t) / def.cd) + '</b></div>') +
       '<div class="row"><span>性价比</span><b>' + valueLabel(t) + '</b></div>' +
       (t.level >= 3 ? '' : '<div class="row"><span>升到 Lv ' + (t.level + 1) + '</span><b style="color:#8ad86f">' +
         (def.kind === 'slow'
