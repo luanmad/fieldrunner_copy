@@ -705,7 +705,7 @@ const MODES = {
   classic: { name:'经典 30 波', short:'经典', waves:30, desc:'30 波通关' },
   hundred: { name:'百关长征',   short:'百关', waves:100, desc:'100 波通关' },
   endless: { name:'无尽挑战',   short:'无尽', waves:0,  desc:'无限波次' },
-  challenge:{ name:'挑战 · 原版', short:'挑战', waves:50, chal:true,
+  challenge:{ name:'挑战 · 原版', short:'挑战', waves:100, chal:true,
               desc:'4 塔 · 2 格射程 · 3 级' }
 };
 /* ---------- 「挑战 · 原版」参数（对齐 Fieldrunners 的结构性约束） ---------- */
@@ -718,6 +718,7 @@ const CHAL = {
   cntK:   0.34,
   hpK:    0.55,
   hpCap:  34,
+  hpLate: 0.15,   // 封顶后每波仍缓慢加血（34 波起），保证 100 波后期还有压力
   maxLvl: 3
 };
 function isChalMode() { return !!(G && G.mode === 'challenge'); }
@@ -1355,20 +1356,26 @@ function sellTower(t) {
 /* 挑战 · 原版：单波敌人 6→36 个，靠质量与兵种搭配施压（原版节奏） */
 function buildWaveChal(w) {
   const q = [];
-  const total = Math.min(42, Math.round(8 + w * 0.7));
+  const total = Math.min(60, Math.round(6 + w * 0.54));
   const push = (type, n, gap) => { const m = Math.max(0, Math.round(n)); for (let i = 0; i < m; i++) q.push({ type, gap }); };
   const share = (r, min) => Math.max(min || 0, Math.round(total * r));
-  push('runner', share(0.42, 6), 0.55);
-  if (w >= 3) push('trooper', share(0.18, 1), 0.62);
-  if (w >= 6) push('moto', share(0.10, 1), 0.55);
-  if (w >= 8) push('heli', share(0.11, 1), 0.88);
-  if (w >= 9) push('jeep', share(0.09, 1), 0.78);
-  if (w >= 6) push('shieldman', share(0.06, 1), 0.85);
-  if (w >= 13) push('tank', share(0.07, 1), 1.1);
-  if (w >= 16) push('blimp', w >= 30 ? 2 : 1, 1.4);
-  if (w >= 22) push('robot', w >= 36 ? 2 : 1, 1.7);
-  if (w % 10 === 0) { q.unshift({ type: 'boss', gap: 2.4 }); push('blimp', 1, 1.2); }
-  if (w >= 15 && w % 7 === 0) { push('heli', 2 + Math.floor((w - 15) / 12), 0.7); push('blimp', 1, 1.2); }
+  push('runner', share(0.40, 6), 0.55);
+  if (w >= 3)  push('trooper', share(0.16, 1), 0.62);
+  if (w >= 6)  push('moto', share(0.10, 1), 0.55);
+  if (w >= 6)  push('shieldman', share(0.07, 1), 0.85);
+  if (w >= 8)  push('heli', share(0.12, 1), 0.88);
+  if (w >= 9)  push('jeep', share(0.09, 1), 0.78);
+  if (w >= 13) push('tank', share(0.08, 1), 1.1);
+  if (w >= 16) push('blimp', w >= 60 ? 3 : (w >= 30 ? 2 : 1), 1.4);
+  if (w >= 22) push('robot', w >= 80 ? 3 : (w >= 40 ? 2 : 1), 1.7);
+  // BOSS：每 10 波；第 50、100 波是双 BOSS + 护卫
+  if (w % 10 === 0) {
+    q.unshift({ type: 'boss', gap: 2.4 });
+    if (w === 50 || w === 100) q.unshift({ type: 'boss', gap: 1.6 });
+    push('blimp', 1, 1.2);
+  }
+  // 空袭波：全飞行，直扑基地、不吃迷宫
+  if (w >= 15 && w % 7 === 0) { push('heli', 2 + Math.floor((w - 15) / 10), 0.7); push('blimp', 1, 1.2); }
   return q;
 }
 
@@ -1526,7 +1533,9 @@ function armorOf(w) {
 function hpScale(w) {
   if (G && G.mode === 'challenge') {
     const crawl = 1 + 0.12 * (w - 1) + Math.pow(Math.max(0, w - 6), 1.85) / 34;
-    return Math.min(crawl, CHAL.hpCap) * DIFFS[G.diff].hp * CHAL.hpK;
+    // 原版式：单兵血量在 34 波后基本封顶，压力主要来自数量与兵种（封顶后再缓慢爬）
+    const capped = Math.min(crawl, CHAL.hpCap) + Math.max(0, w - 34) * CHAL.hpLate;
+    return capped * DIFFS[G.diff].hp * CHAL.hpK;
   }
   const raw = 1 + BAL.hpLin * (w - 1) + Math.pow(Math.max(0, w - 8), BAL.hpExp) / BAL.hpDiv;
   // 百关模式血量封顶在 8×，靠数量与阵容加压，保证 100 波可通
@@ -4582,7 +4591,7 @@ function showOverlay(kind) {
         '<div class="pickrow"><span>模式</span>' + modeBtns + '</div>' +
         '<div class="pickrow"><span>挑战</span>' + mutBtns + '</div>' +
       '</div>' +
-      (SEL.mode === 'challenge' ? '<p style="color:#e6b45a;font-size:12px;margin:6px 0 0">挑战 · 原版：只有加特林 / 黏液 / 导弹 / 电磁四座塔，射程约 2 格，最高 3 级；敌人少而硬，只有把路绕长磨血才通得过。建议配「困难」。</p>' : '') +
+      (SEL.mode === 'challenge' ? '<p style="color:#e6b45a;font-size:12px;margin:6px 0 0">挑战 · 原版（100 波）：只有加特林 / 黏液 / 导弹 / 电磁四座塔，射程约 2 格，最高 3 级；敌人少而硬、单兵血量 34 波后封顶，压力靠数量与兵种。只有把路绕长磨血才通得过。建议配「困难」。</p>' : '') +
       '<p style="color:#8b95a3;font-size:12px;margin:6px 0 0">' + curMap.desc + saveInfo + '</p>' +
       '<div class="go">' +
         (hasSave ? '<button class="big" id="ovGo">继续第 ' + saved.wave + ' 波</button>' : '') +
