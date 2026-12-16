@@ -471,8 +471,11 @@
     .frame{flex:1 1 auto;min-height:0;display:grid;grid-template-columns:minmax(0,1fr) clamp(198px,26vw,240px);
       grid-template-rows:auto minmax(0,1fr);
       grid-template-areas:"top top" "stage side";border-radius:0;border:0;}
-    #topbar{grid-area:top;padding:3px 5px;gap:4px;flex-wrap:nowrap;overflow:hidden;
+    #topbar{grid-area:top;padding:3px 5px;gap:4px;flex-wrap:nowrap;overflow-x:auto;overflow-y:hidden;
+      -webkit-overflow-scrolling:touch;scrollbar-width:none;
       flex:none;position:relative;z-index:6;}
+    #topbar::-webkit-scrollbar{height:0;display:none;}
+    #topbar .stat,#topbar .btn{flex:none;}
     /* 覆盖 <=760px 那套竖屏规则：横屏顶栏必须是一行 */
     .stats{width:auto;gap:4px;flex-wrap:nowrap;overflow:visible;min-width:0;}
     .tools{display:flex;width:auto;margin-left:auto;grid-template-columns:none;}
@@ -484,6 +487,9 @@
     #stageScroll{width:100%;height:100%;display:flex;align-items:center;justify-content:center;overflow:hidden;}
     canvas#cv{width:auto;height:auto;max-width:100%;max-height:100%;}
     #bottom{grid-area:side;width:auto;flex-direction:column;padding:5px 6px;gap:5px;overflow:hidden;}
+    /* 塔卡固定在上方，下面的「下一波/说明」单独滚动，手机上能滑到 */
+    #panel{flex:1 1 auto;min-height:0;overflow-y:auto;overflow-x:hidden;
+      -webkit-overflow-scrolling:touch;overscroll-behavior:contain;}
     .towerWrap{gap:5px;flex:none;}
     #towerbar{grid-template-columns:repeat(2,minmax(0,1fr));gap:4px;}
     /* 横屏卡片：图标 | 名字/定位 两行 | 价格，定位说明（单体·对空弱 这类）也要显示 */
@@ -495,7 +501,8 @@
     .tbtn u{grid-area:rl;display:block;font-size:7.5px;line-height:1.2;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0;padding-right:30px;color:#7d8a97;}
     .tbtn em{position:absolute;right:6px;top:50%;transform:translateY(-50%);font-size:8.5px;padding:1px 5px;}
     .tbtn i{display:none;}
-    #panel{width:100%;max-height:none;flex:1;min-height:0;font-size:10px;padding:6px 7px;line-height:1.5;}
+    #panel{width:100%;max-height:none;flex:1 1 auto;min-height:0;overflow-y:auto;overflow-x:hidden;
+      -webkit-overflow-scrolling:touch;overscroll-behavior:contain;font-size:10px;padding:6px 7px;line-height:1.5;}
     #panel .t{font-size:11px;}
     .keyhint{display:none;}
   }
@@ -505,9 +512,9 @@
     #towerbar{grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;}
     .tbtn{padding:3px 5px 3px 6px;column-gap:5px;grid-template-columns:24px minmax(0,1fr);}
     .tbtn canvas{width:24px!important;height:24px!important;}
-    .tbtn span{font-size:9px;padding-right:30px;}
-    .tbtn u{font-size:7px;letter-spacing:0;padding-right:26px;}
-    .tbtn em{right:5px;font-size:7.5px;padding:1px 4px;}
+    .tbtn span{font-size:9px;padding-right:24px;}
+    .tbtn u{font-size:7px;letter-spacing:0;padding-right:20px;}
+    .tbtn em{right:4px;font-size:7px;padding:1px 3px;min-width:0;}
   }
   /* 平板横屏（屏更宽更高）：塔栏还是右侧一列，但卡片放大一点更好点 */
   @media (orientation:landscape) and (min-width:1000px) and (max-height:830px){
@@ -5884,7 +5891,13 @@ window.addEventListener('keydown', ev => {
    ========================================================= */
 let actx = null, master = null, noiseBuf = null, lastPlay = {};
 let sfxGain = null, musicGain = null, musicTimer = null, musicStep = 0, musicNextT = 0;
+/* iOS 侧边静音开关会让 WebAudio 直接没声音。
+   Safari 16.4+ 的 AudioSession 把类别声明成 playback，就能绕过静音键（和原生音乐播放器一样）。 */
+function ensureAudioSession() {
+  try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch (e) {}
+}
 function ac() {
+  ensureAudioSession();
   if (!actx) {
     try { actx = new (window.AudioContext || window.webkitAudioContext)(); } catch (e) { actx = false; }
   }
