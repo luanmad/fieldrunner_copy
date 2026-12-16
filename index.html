@@ -4037,7 +4037,7 @@ function renderPanel() {
           : (def.rangeT * rangeK()).toFixed(1)) + ' 格</b></div>' +
       '<div class="row"><span>攻击间隔</span><b>' + def.cd.toFixed(2) + 's</b></div>' +
       '<div class="row"><span>' + (def.kind === 'slow' ? '减速' : '单发伤害') + '</span><b>' +
-        (def.kind === 'slow' ? Math.round(def.slow[0] * 100) + '%' : def.dmg[0]) + '</b></div>' +
+        (def.kind === 'slow' ? Math.round(def.slow[0] * 100) + '%' : Math.round(atkDmg(def, { level: 1 }))) + '</b></div>' +
       '<div class="row"><span>性价比</span><b>' + valueLabelL1(def) + '</b></div>' +
       '<div class="tip">' + def.desc + '</div>' +
       '<div class="tip">点击场地放置，可连续铺塔；Esc / 右键取消，点已有塔可查看并升级。</div>';
@@ -4627,7 +4627,7 @@ function showOverlay(kind) {
     const curMap = MAPS[SEL.map];
     ovcard.innerHTML =
       '<h1>坚守阵地 <span>复刻版</span></h1>' +
-      '<p>守住右侧基地。炮塔可以随便摆，敌人会绕开它们走路——用塔把路径折弯，就是这款游戏的核心。</p>' +
+      '<p>守住右侧基地。塔会自动堵路，敌人会绕开它们走路——用塔把路径折弯，就是这款游戏的核心。<b>重火力只能贴着路建，路折得越长，能塞的塔越多。</b></p>' +
       '<div class="pick">' +
         '<div class="pickrow"><span>地图</span>' + mapBtns + '</div>' +
         '<div class="pickrow"><span>难度</span>' + diffBtns + '</div>' +
@@ -6372,7 +6372,7 @@ function musicSetVolume() {
 const TUT_KEY = 'fr.tut.v1';
 const TUT_STEPS = [
   { sel: '.tbtn', text: '第一步：选一座炮塔。加特林最便宜，前期靠它把敌人的路折弯。', check: () => !!G.placing },
-  { sel: '#cv', text: '第二步：点地图空地放下它。塔会自动堵路，敌人会重新找路绕过去。', check: () => G.towers.length > 0 },
+  { sel: '#cv', text: '第二步：点贴着路的格子放下它。塔会堵路，敌人重新找路绕过去；路越绕，能建塔的格子越多。', check: () => G.towers.length > 0 },
   { sel: '#btnNext', text: '第三步：按「出兵」提前开波，准备时间剩得越多奖励越多。守住右侧基地就通关。', check: () => G.wave > 0 }
 ];
 let tutI = -1;
