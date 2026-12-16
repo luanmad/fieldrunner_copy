@@ -696,9 +696,9 @@ function saveStars(mapKey, n) {
 
 /* ---------- 三档难度 ---------- */
 const DIFFS = {
-  easy:   { name:'简单', hp:0.86, cnt:0.87, money:85, lives:25 },
+  easy:   { name:'简单', hp:0.80, cnt:0.82, money:100, lives:30 },
   normal: { name:'普通', hp:1.05, cnt:1.02, money:60, lives:20 },
-  hard:   { name:'困难', hp:1.22, cnt:1.10, money:50, lives:15 }
+  hard:   { name:'困难', hp:1.34, cnt:1.18, money:45, lives:12 }
 };
 /* ---------- 模式 ---------- */
 const MODES = {
@@ -1335,24 +1335,25 @@ function sellTower(t) {
 function buildWave(w) {
   const q = [];
   const boost = G.mode === 'hundred' ? Math.min(2.2, 1 + Math.max(0, w - 30) * 0.026) : 1;
-  const cnt = DIFFS[G.diff].cnt * boost;
+  // BOSS 波（10/20/40…）普通兵打个八二折，避免“血量翻倍”式断层；30/60/90 这种收尾波不打折
+  const cnt = DIFFS[G.diff].cnt * boost * ((w % 10 === 0 && w % 30 !== 0) ? 0.82 : 1);
   const airCnt = DIFFS[G.diff].cnt * Math.min(1.35, boost);   // 空中单位数量涨得更慢，靠质量与波次施压
   const spd = (G.mode === 'hundred' && w >= 31) ? 0.72 : 1;   // 后期压缩出兵间隔，别让单波拖太久
   const add = (type, n, gap) => {
     const m = Math.max(1, Math.round(n * (ENEMIES[type].air ? airCnt : cnt)));
     for (let i = 0; i < m; i++) q.push({ type, gap: gap * spd });
   };
-  add('runner', Math.min(34, 7 + Math.floor(w * 1.7)), 0.48);
-  if (w >= 3) add('trooper', Math.min(16, 1 + Math.floor(w * 0.7)), 0.64);
-  if (w >= 5) add('moto', Math.min(10, 1 + Math.floor((w - 4) * 0.7)), 0.55);
-  if (w >= 7) add('jeep', Math.min(9, 1 + Math.floor((w - 6) * 0.55)), 0.8);
+  add('runner', Math.min(40, 6 + Math.floor(w * 1.6)), 0.48);
+  if (w >= 3) add('trooper', Math.min(20, 1 + Math.floor((w - 2) * 0.7)), 0.64);
+  if (w >= 5) add('moto', Math.min(13, 1 + Math.floor((w - 4) * 0.75)), 0.55);
+  if (w >= 7) add('jeep', Math.min(12, 1 + Math.floor((w - 6) * 0.6)), 0.8);
   if (w >= 4) add('buggy', Math.min(6, 1 + Math.floor((w - 3) * 0.5)), 0.6);
-  if (w >= 6) add('shieldman', Math.min(8, 1 + Math.floor((w - 5) * 0.45)), 0.8);
+  if (w >= 6) add('shieldman', Math.min(11, 1 + Math.floor((w - 5) * 0.5)), 0.8);
   if (w >= 9) add('medic', Math.min(4, 1 + Math.floor((w - 8) * 0.28)), 1.2);
-  if (w >= 8) add('heli', Math.min(7, 1 + Math.floor((w - 7) * 0.5)), 0.9);
-  if (w >= 10) add('tank', Math.min(6, 1 + Math.floor((w - 9) * 0.5)), 1.1);
-  if (w >= 12) add('blimp', Math.min(4, 1 + Math.floor((w - 11) * 0.4)), 1.5);
-  if (w >= 16) add('robot', Math.min(4, 1 + Math.floor((w - 15) * 0.35)), 1.7);
+  if (w >= 8) add('heli', Math.min(10, 1 + Math.floor((w - 7) * 0.55)), 0.9);
+  if (w >= 10) add('tank', Math.min(8, 1 + Math.floor((w - 9) * 0.55)), 1.1);
+  if (w >= 12) add('blimp', Math.min(5, 1 + Math.floor((w - 11) * 0.45)), 1.5);
+  if (w >= 16) add('robot', Math.min(5, 1 + Math.floor((w - 15) * 0.38)), 1.7);
   if (w % 10 === 0) { q.unshift({ type: 'boss', gap: 2.6 }); q.push({ type: 'blimp', gap: 1.2 }); }
   // 精英波：每 5 波在队伍最前面塞一个硬单位
   if (w % 5 === 0 && w >= 10 && w % 10 !== 0) {
@@ -1446,7 +1447,7 @@ function endWave() {
    ========================================================= */
 const DODGE_ON = true, DODGE_CHANCE = 0.35;
 let AIR_HP_K = 0.85;                     // 空中单位的血量系数（独立曲线，实测标定）   // 子弹类塔对高速目标的闪避率
-const BAL = { hpLin: 0.128, hpExp: 1.92, hpDiv: 31, killRate: 0.38, bonusBase: 5, bonusPerWave: 1.6, hundredCap: 9 };
+const BAL = { hpLin: 0.14, hpExp: 2.0, hpDiv: 27, killRate: 0.34, bonusBase: 5, bonusPerWave: 1.3, hundredCap: 9, bossHpK: 0.80 };
 /* 百关长征：不设塔位上限，但前 24 座免维护，之后每座每波收维护费 —— 铺满整张图会被拖垮 */
 const UPK_FREE = 24, UPK_COST = { easy: 3, normal: 5, hard: 7 };
 function priceMul() { return 1; }                      // 保留接口：不做地价上涨
@@ -1485,7 +1486,7 @@ function hpScale(w) {
 function spawnEnemy(typeKey) {
   const d = ENEMIES[typeKey];
   const w = Math.max(1, G.wave);
-  const scale = hpScale(w) * (d.air ? AIR_HP_K : 1);   // 空中单位可用火力少，血量坡度减半
+  const scale = hpScale(w) * (d.air ? AIR_HP_K : 1) * (d.boss ? BAL.bossHpK : 1);   // 空中单位可用火力少，血量坡度减半；BOSS 单独系数，避免 10/20/30 波断层
   const hp = Math.round(d.hp * scale);
   const e = {
     type: typeKey, def: d, hp, maxHp: hp,
