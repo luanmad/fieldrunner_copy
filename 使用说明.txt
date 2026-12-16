@@ -132,3 +132,5 @@
 【横屏说明】手机/平板横屏时，塔栏在右侧一列、2 列 × 4 行，8 座塔一屏全部可见可点；若仍看不到，请刷新页面（浏览器缓存旧 CSS）。
 
 【访问入口】① https://games.okppt.cc/tower/fieldrunners/ ② https://fr.okppt.cc/（两个入口同一份数据，后台分别在 /tower/fieldrunners/admin 与 /admin）
+
+【横屏】手机/平板横屏时塔卡显示「名字 + 定位说明（如 单体·对空弱）」两行，8 座塔一屏全见。
