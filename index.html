@@ -704,8 +704,23 @@ const DIFFS = {
 const MODES = {
   classic: { name:'经典 30 波', short:'经典', waves:30, desc:'30 波通关' },
   hundred: { name:'百关长征',   short:'百关', waves:100, desc:'100 波通关' },
-  endless: { name:'无尽挑战',   short:'无尽', waves:0,  desc:'无限波次' }
+  endless: { name:'无尽挑战',   short:'无尽', waves:0,  desc:'无限波次' },
+  challenge:{ name:'挑战 · 原版', short:'挑战', waves:50, chal:true,
+              desc:'4 塔 · 2 格射程 · 3 级' }
 };
+/* ---------- 「挑战 · 原版」参数（对齐 Fieldrunners 的结构性约束） ---------- */
+const CHAL = {
+  pool:   ['gatling', 'goo', 'missile', 'tesla'],
+  price:  { gatling: 5, goo: 10, missile: 20, tesla: 70 },
+  upCost: { gatling: 4, goo: 5,  missile: 15, tesla: 50 },
+  rngK:   0.78,
+  money:  40, lives: 20,
+  cntK:   0.34,
+  hpK:    0.55,
+  hpCap:  34,
+  maxLvl: 3
+};
+function isChalMode() { return !!(G && G.mode === 'challenge'); }
 /* ---------- 挑战规则（本局突变条件） ---------- */
 const MUTS = {
   none:    { name:'标准',     tag:'无额外限制' },
@@ -995,6 +1010,7 @@ function applyBranch(t, bk) {
   t.def = d; t.branch = bk; t.level = 4;
 }
 function evolveTower(t, bk) {
+  if (isChalMode()) return toast('挑战 · 原版只有 3 级，没有四级进化');
   const br = BRANCHES[t.key] && BRANCHES[t.key][bk];
   if (!br || t.branch || t.level < 3) return;
   if (G.money < br.cost) return toast('资金不足（需要 $' + br.cost + '）');
@@ -1052,7 +1068,8 @@ function newGame(mapKey, diffKey, modeKey) {
   G = {
     map: SEL.map, diff: SEL.diff, mode: SEL.mode, totalWaves: MODES[SEL.mode].waves,
     entrances: MAPS[SEL.map].entrances.map(e => ({ c: e[0], r: e[1] })),
-    money: diff.money, lives: diff.lives, wave: 0, score: 0,
+    money: MODES[SEL.mode].chal ? CHAL.money : diff.money,
+    lives: MODES[SEL.mode].chal ? CHAL.lives : diff.lives, wave: 0, score: 0,
     kills: 0, built: 0, spawnN: 0,
     stat: { dmg: {}, leaks: 0 },
     phase: 'prep', prep: PREP_TIME,
@@ -1067,6 +1084,7 @@ function newGame(mapKey, diffKey, modeKey) {
   G._shot = ''; G._hallRec = null; G._hallSaved = false;
   applyMut(G);
   applyMap(G.map);
+  buildTowerBar(G.mode === 'challenge' ? CHAL.pool : TOWER_ORDER);
   const bp = document.getElementById('btnPause');
   if (bp) { bp.textContent = '暂停'; bp.classList.remove('on'); }
   const bs = document.getElementById('btnSpeed');
@@ -1124,6 +1142,7 @@ function loadData(data) {
   G.timeLeft = data.timeLeft != null ? data.timeLeft : null;
   applyMut(G);
   applyMap(G.map);
+  buildTowerBar(G.mode === 'challenge' ? CHAL.pool : TOWER_ORDER);
   for (const t of data.towers) {
     if (reserved(t.c, t.r)) continue;
     const nt = { key: t.key, c: t.c, r: t.r, x: t.c * TILE + TILE / 2, y: t.r * TILE + TILE / 2,
@@ -1309,8 +1328,9 @@ function tryPlace(c, r) {
 function upgradeTower(t) {
   const def = TOWERS[t.key];
   if (t.level >= 3) return toast('已经满级');
-  if (G.money < def.upCost) return toast('资金不足');
-  G.money -= def.upCost; t.spent += def.upCost; t.level++;
+  const up = towerUpCost(t.key);
+  if (G.money < up) return toast('资金不足');
+  G.money -= up; t.spent += up; t.level++;
   t.pop = 1;
   G.fx.push({ type: 'ring', x: t.x, y: t.y, r: 34, life: .45, max: .45, color: '#ffe2a8' });
   burst(t.x, t.y, '#ffd166', 8);
@@ -1332,12 +1352,34 @@ function sellTower(t) {
 /* =========================================================
    波次编排
    ========================================================= */
+/* 挑战 · 原版：单波敌人 6→36 个，靠质量与兵种搭配施压（原版节奏） */
+function buildWaveChal(w) {
+  const q = [];
+  const total = Math.min(42, Math.round(8 + w * 0.7));
+  const push = (type, n, gap) => { const m = Math.max(0, Math.round(n)); for (let i = 0; i < m; i++) q.push({ type, gap }); };
+  const share = (r, min) => Math.max(min || 0, Math.round(total * r));
+  push('runner', share(0.42, 6), 0.55);
+  if (w >= 3) push('trooper', share(0.18, 1), 0.62);
+  if (w >= 6) push('moto', share(0.10, 1), 0.55);
+  if (w >= 8) push('heli', share(0.11, 1), 0.88);
+  if (w >= 9) push('jeep', share(0.09, 1), 0.78);
+  if (w >= 6) push('shieldman', share(0.06, 1), 0.85);
+  if (w >= 13) push('tank', share(0.07, 1), 1.1);
+  if (w >= 16) push('blimp', w >= 30 ? 2 : 1, 1.4);
+  if (w >= 22) push('robot', w >= 36 ? 2 : 1, 1.7);
+  if (w % 10 === 0) { q.unshift({ type: 'boss', gap: 2.4 }); push('blimp', 1, 1.2); }
+  if (w >= 15 && w % 7 === 0) { push('heli', 2 + Math.floor((w - 15) / 12), 0.7); push('blimp', 1, 1.2); }
+  return q;
+}
+
 function buildWave(w) {
+  if (G.mode === 'challenge') return buildWaveChal(w);
   const q = [];
   const boost = G.mode === 'hundred' ? Math.min(2.2, 1 + Math.max(0, w - 30) * 0.026) : 1;
   // BOSS 波（10/20/40…）普通兵打个八二折，避免“血量翻倍”式断层；30/60/90 这种收尾波不打折
-  const cnt = DIFFS[G.diff].cnt * boost * ((w % 10 === 0 && w % 30 !== 0) ? 0.82 : 1);
-  const airCnt = DIFFS[G.diff].cnt * Math.min(1.35, boost);   // 空中单位数量涨得更慢，靠质量与波次施压
+  const chalK = G.mode === 'challenge' ? CHAL.cntK : 1;
+  const cnt = DIFFS[G.diff].cnt * boost * ((w % 10 === 0 && w % 30 !== 0) ? 0.82 : 1) * chalK;
+  const airCnt = DIFFS[G.diff].cnt * Math.min(1.35, boost) * (G.mode === 'challenge' ? CHAL.cntK : 1);   // 空中单位数量涨得更慢，靠质量与波次施压
   const spd = (G.mode === 'hundred' && w >= 31) ? 0.72 : 1;   // 后期压缩出兵间隔，别让单波拖太久
   const add = (type, n, gap) => {
     const m = Math.max(1, Math.round(n * (ENEMIES[type].air ? airCnt : cnt)));
@@ -1451,7 +1493,14 @@ const BAL = { hpLin: 0.14, hpExp: 2.0, hpDiv: 27, killRate: 0.34, bonusBase: 5, 
 /* 百关长征：不设塔位上限，但前 24 座免维护，之后每座每波收维护费 —— 铺满整张图会被拖垮 */
 const UPK_FREE = 24, UPK_COST = { easy: 3, normal: 5, hard: 7 };
 function priceMul() { return 1; }                      // 保留接口：不做地价上涨
-function towerPrice(key) { return Math.round(TOWERS[key].cost * priceMul()); }
+function towerPrice(key) {
+  if (isChalMode() && CHAL.price[key] != null) return CHAL.price[key];
+  return Math.round(TOWERS[key].cost * priceMul());
+}
+function towerUpCost(key) {
+  if (isChalMode() && CHAL.upCost[key] != null) return CHAL.upCost[key];
+  return TOWERS[key].upCost;
+}
 function upkeepOf() {
   if (G.mode !== 'hundred' || !G.towers.length) return 0;
   const over = G.towers.length - UPK_FREE;
@@ -1475,6 +1524,10 @@ function armorOf(w) {
   return Math.round((8 + (w - 55) * 0.5) * k);
 }
 function hpScale(w) {
+  if (G && G.mode === 'challenge') {
+    const crawl = 1 + 0.12 * (w - 1) + Math.pow(Math.max(0, w - 6), 1.85) / 34;
+    return Math.min(crawl, CHAL.hpCap) * DIFFS[G.diff].hp * CHAL.hpK;
+  }
   const raw = 1 + BAL.hpLin * (w - 1) + Math.pow(Math.max(0, w - 8), BAL.hpExp) / BAL.hpDiv;
   // 百关模式血量封顶在 8×，靠数量与阵容加压，保证 100 波可通
   // 百关：前期封顶在 9×，40 波之后继续爬坡，避免后期被廉价塔堆死
@@ -1749,14 +1802,15 @@ function empBlast(e) {
 /* =========================================================
    塔的更新与开火
    ========================================================= */
+function rangeK() { return isChalMode() ? CHAL.rngK : 1; }
 function upgradeRange(t) {
   const def = tdef(t);
   const base = Array.isArray(def.rangeT) ? def.rangeT[1] : def.rangeT;
-  return base * TILE * (1 + (t.level - 1) * 0.12);
+  return base * TILE * (1 + (t.level - 1) * 0.12) * rangeK();
 }
 function minRange(t) {
   const def = tdef(t);
-  return Array.isArray(def.rangeT) ? def.rangeT[0] * TILE : 0;
+  return Array.isArray(def.rangeT) ? def.rangeT[0] * TILE * rangeK() : 0;
 }
 const lvl = (arr, t) => arr[t.level - 1];
 
@@ -3814,7 +3868,9 @@ function updateHudPrep() {
 /* 塔按钮 */
 const bar = document.getElementById('towerbar');
 const ICON_SIZE = 68;
-for (const key of TOWER_ORDER) {
+function buildTowerBar(keys) {
+  bar.innerHTML = '';
+  for (const key of keys) {
   const def = TOWERS[key];
   const b = document.createElement('div');
   b.className = 'tbtn';
@@ -3850,12 +3906,12 @@ for (const key of TOWER_ORDER) {
   ATLAS.addEventListener('load', drawIcon);
   b.appendChild(ic);
   const nm = document.createElement('span'); nm.textContent = def.name; b.appendChild(nm);
-  const pr = document.createElement('em'); pr.textContent = '$' + def.cost; b.appendChild(pr);
+  const pr = document.createElement('em'); pr.textContent = '$' + towerPrice(key); b.appendChild(pr);
   const role = { gatling:'单体·对空弱', goo:'减速·仅地面', missile:'溅射·主防空',
     tesla:'连锁·对空一般', flame:'灼烧·对空一般', mortar:'超远·对空差',
     frost:'减速·对空', laser:'光束·主防空' }[key] || '';
   const rl = document.createElement('u'); rl.textContent = role; b.appendChild(rl);
-  const kk = document.createElement('i'); kk.textContent = (TOWER_ORDER.indexOf(key) + 1); b.appendChild(kk);
+  const kk = document.createElement('i'); kk.textContent = (keys.indexOf(key) + 1); b.appendChild(kk);
   b.addEventListener('click', () => {
     if (G.banned && G.banned.indexOf(key) >= 0) return toast('本局禁用 ' + def.name);
     if (G.money < towerPrice(key)) return toast('资金不足（需要 $' + towerPrice(key) + '）');
@@ -3864,7 +3920,9 @@ for (const key of TOWER_ORDER) {
     renderPanel(); sfx('click');
   });
   bar.appendChild(b);
+  }
 }
+buildTowerBar(TOWER_ORDER);
 
 function previewHTML() {
   if (!G || G.over || G.phase !== 'prep') return '';
@@ -3904,7 +3962,7 @@ function renderPanel() {
       : '伤害 <b>' + lvl(def.dmg, t) + '</b>';
     p.innerHTML =
       '<div class="t">' + def.name + ' · Lv ' + t.level + '</div>' +
-      (t.level >= 3 && !t.branch ? branchHTML(t) : '') +
+      (t.level >= 3 && !t.branch && !isChalMode() ? branchHTML(t) : '') +
       '<div class="row"><span>射程</span><b>' + (upgradeRange(t) / TILE).toFixed(1) + ' 格</b></div>' +
       '<div class="row"><span>对空</span><b>' + airLabel(def) + '</b></div>' +
       '<div class="row"><span>攻击间隔</span><b>' + def.cd.toFixed(2) + 's</b></div>' +
@@ -3924,7 +3982,9 @@ function renderPanel() {
     p.innerHTML =
       '<div class="t">' + def.name + ' · 待放置</div>' +
       '<div class="row"><span>造价</span><b>$' + towerPrice(def.key) + '</b></div>' +
-      '<div class="row"><span>射程</span><b>' + (Array.isArray(def.rangeT) ? def.rangeT[0] + '–' + def.rangeT[1] : def.rangeT) + ' 格</b></div>' +
+      '<div class="row"><span>射程</span><b>' + (Array.isArray(def.rangeT)
+          ? (def.rangeT[0] * rangeK()).toFixed(1) + '–' + (def.rangeT[1] * rangeK()).toFixed(1)
+          : (def.rangeT * rangeK()).toFixed(1)) + ' 格</b></div>' +
       '<div class="row"><span>攻击间隔</span><b>' + def.cd.toFixed(2) + 's</b></div>' +
       '<div class="row"><span>' + (def.kind === 'slow' ? '减速' : '单发伤害') + '</span><b>' +
         (def.kind === 'slow' ? Math.round(def.slow[0] * 100) + '%' : def.dmg[0]) + '</b></div>' +
@@ -3935,7 +3995,7 @@ function renderPanel() {
     p.innerHTML =
       '<div class="t">指挥面板</div>' +
       '<div class="row"><span>下一步</span><b>选塔 → 点地</b></div>' +
-      '<div class="row"><span>快捷键</span><b>1–8 选塔</b></div>' +
+      '<div class="row"><span>快捷键</span><b>1–' + (isChalMode() ? CHAL.pool.length : TOWER_ORDER.length) + ' 选塔</b></div>' +
       '<div class="row"><span>必胜法门</span><b>拉长路径</b></div>' +
       (G.mode === 'hundred' ? '<div class="row"><span>维护费</span><b>24 座后每座 $' + (UPK_COST[G.diff] || 5) + '/波</b></div>' : '') +
       (SKILLS_ON ? '<div class="row"><span>技能</span><b>Q 空袭 / W 急冻</b></div>' : '') +
@@ -3957,10 +4017,10 @@ function refreshTowerActions() {
   if (!t) { box.classList.remove('show'); box.innerHTML = ''; return; }
   const def = tdef(t);
   const maxLv = t.level >= 3;
-  const canEvo = t.level === 3 && !t.branch;
+  const canEvo = t.level === 3 && !t.branch && !isChalMode();
   const brs = canEvo ? Object.keys(BRANCHES[t.key] || {}).map(k => BRANCHES[t.key][k]) : [];
   const affordEvo = brs.some(b => G.money >= b.cost);   // 两条分支至少有一条买得起
-  const afford = G.money >= def.upCost;
+  const afford = G.money >= towerUpCost(t.key);
   const evoOff = canEvo && !affordEvo;
   const dim = canEvo ? !affordEvo : (maxLv || !afford);
   const evoLabel = canEvo ? (affordEvo ? '可进化' : '资金不足') : '已满级';
@@ -3969,7 +4029,7 @@ function refreshTowerActions() {
     '<button class="tact' + (dim ? ' poor' : '') + (canEvo && affordEvo ? ' evo' : '') + '" id="actUp"' +
       (evoOff ? ' disabled aria-disabled="true"' : '') + '>' +
       (maxLv ? evoLabel : '升级') +
-      (maxLv ? '' : '<span class="v">$' + def.upCost + '</span>') + '</button>';
+      (maxLv ? '' : '<span class="v">$' + towerUpCost(t.key) + '</span>') + '</button>';
   box.classList.add('show');
   const up = document.getElementById('actUp');
   if (canEvo) up.onclick = () => { if (affordEvo) showEvoOverlay(); };
@@ -4522,6 +4582,7 @@ function showOverlay(kind) {
         '<div class="pickrow"><span>模式</span>' + modeBtns + '</div>' +
         '<div class="pickrow"><span>挑战</span>' + mutBtns + '</div>' +
       '</div>' +
+      (SEL.mode === 'challenge' ? '<p style="color:#e6b45a;font-size:12px;margin:6px 0 0">挑战 · 原版：只有加特林 / 黏液 / 导弹 / 电磁四座塔，射程约 2 格，最高 3 级；敌人少而硬，只有把路绕长磨血才通得过。建议配「困难」。</p>' : '') +
       '<p style="color:#8b95a3;font-size:12px;margin:6px 0 0">' + curMap.desc + saveInfo + '</p>' +
       '<div class="go">' +
         (hasSave ? '<button class="big" id="ovGo">继续第 ' + saved.wave + ' 波</button>' : '') +
@@ -5898,7 +5959,7 @@ window.addEventListener('keydown', ev => {
   }
   if (overlay.style.display !== 'none') return;  // 面板开着不吃游戏快捷键
   if (G.over) return;
-  const keys = TOWER_ORDER;
+  const keys = isChalMode() ? CHAL.pool : TOWER_ORDER;
   const n = parseInt(ev.key, 10);
   if (n >= 1 && n <= keys.length) {
     G.placing = keys[n - 1]; G.selected = null; renderPanel();
