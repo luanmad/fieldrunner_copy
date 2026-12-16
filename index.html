@@ -461,12 +461,18 @@
   }
   /* ===== 横屏（手机 + 平板）：地图吃满高度，塔栏挪到右侧一列 ===== */
   @media (orientation:landscape) and (max-height:830px){
-    html,body{height:100%;overflow:hidden;position:fixed;inset:0;width:100%;}
-    #app{max-width:none;width:100%;height:100%;padding:0;
-      padding-left:env(safe-area-inset-left);padding-right:env(safe-area-inset-right);}
-    .frame{display:grid;grid-template-columns:minmax(0,1fr) clamp(198px,26vw,240px);grid-template-rows:auto minmax(0,1fr);
-      grid-template-areas:"top top" "stage side";height:100%;border-radius:0;border:0;}
-    #topbar{grid-area:top;padding:3px 5px;gap:4px;flex-wrap:nowrap;overflow:hidden;}
+    /* 横屏撑满：不用 position:fixed（嵌在 iframe 里会被浏览器滚动/裁掉顶栏），
+       改成 100% 高的 flex 列，并让文档本身滚不动 */
+    html,body{height:100%;max-height:100%;overflow:hidden;overscroll-behavior:none;}
+    body{position:static;}
+    #app{max-width:none;width:100%;height:100%;padding:0;display:flex;flex-direction:column;overflow:hidden;
+      padding-left:env(safe-area-inset-left);padding-right:env(safe-area-inset-right);
+      padding-top:env(safe-area-inset-top);padding-bottom:env(safe-area-inset-bottom);}
+    .frame{flex:1 1 auto;min-height:0;display:grid;grid-template-columns:minmax(0,1fr) clamp(198px,26vw,240px);
+      grid-template-rows:auto minmax(0,1fr);
+      grid-template-areas:"top top" "stage side";border-radius:0;border:0;}
+    #topbar{grid-area:top;padding:3px 5px;gap:4px;flex-wrap:nowrap;overflow:hidden;
+      flex:none;position:relative;z-index:6;}
     /* 覆盖 <=760px 那套竖屏规则：横屏顶栏必须是一行 */
     .stats{width:auto;gap:4px;flex-wrap:nowrap;overflow:visible;min-width:0;}
     .tools{display:flex;width:auto;margin-left:auto;grid-template-columns:none;}
@@ -474,7 +480,7 @@
     .stat b{font-size:10.5px;}
     .tools{gap:3px;flex-wrap:nowrap;margin-left:auto;}
     .btn{min-height:24px;font-size:9.5px;padding:2px 6px;border-radius:6px;}
-    #stage{grid-area:stage;min-width:0;min-height:0;display:flex;align-items:center;justify-content:center;}
+    #stage{grid-area:stage;min-width:0;min-height:0;display:flex;align-items:center;justify-content:center;overflow:hidden;}
     #stageScroll{width:100%;height:100%;display:flex;align-items:center;justify-content:center;overflow:hidden;}
     canvas#cv{width:auto;height:auto;max-width:100%;max-height:100%;}
     #bottom{grid-area:side;width:auto;flex-direction:column;padding:5px 6px;gap:5px;overflow:hidden;}
