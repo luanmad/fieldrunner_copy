@@ -893,10 +893,10 @@ const TOWERS = {
   gatling: { key:'gatling', name:'加特林', cost:5, upCost:4, airMul:0.35, airHit:0.60,
     dmg:[8,12,16], cd:0.25, rangeT:2.5, kind:'bullet', accent:'#c9d5e2', sprTower:'gatlingTop',
     desc:'高频单体，最便宜的“墙”，前期主力；打空中只有 35% 威力且命中率 60%。' },
-  goo: { key:'goo', name:'黏液', cost:10, upCost:5, airMul:0,
+  goo: { key:'goo', name:'黏液', cost:10, upCost:5, airMul:0, airSlow:1.0,
     slow:[0.34,0.46,0.58], cd:0.70, dur:2.0, rangeT:2.5, kind:'slow', accent:'#8ce06a', sprTower:'gooTop', sprScale:0.88, bright:1.12, muzzle:[-0.33,-0.04], iconZoom:1.06,
     puddleR:[15,18,21], puddleLife:2.6,
-    desc:'不造成伤害，直接糊在被打中的那一只身上减速，地面不留痕迹；没被喷到的照常跑。升级提高减速幅度与持续时间。' },
+    desc:'不造成伤害，直接糊在被打中的那一只身上减速——地面和空中都吃（原版同样如此）；没被喷到的照常跑。升级提高减速幅度与持续时间。' },
   missile: { key:'missile', name:'导弹', cost:20, upCost:15, airMul:1.00, airHit:1.00,
     dmg:[55,90,130], splashDmg:[28,45,70], splashR:56, cd:1.1, rangeT:3.5,
     kind:'projectile', accent:'#ff7a4d', sprTower:'missileTop', sprScale:0.92, bright:1.08, sprRot:0, muzzle:[-0.23,0], iconZoom:1.06,
@@ -923,6 +923,10 @@ const TOWER_ORDER = Object.keys(TOWERS).sort((a, b) => TOWERS[a].cost - TOWERS[b
 
 /* 对空能力的文字描述（塔面板与提示共用） */
 function airLabel(def) {
+  if (def.kind === 'slow') {
+    const k = def.airSlow == null ? 1 : def.airSlow;
+    return '<span style="color:#8ad86f">减速 · 对空同样生效' + (k < 1 ? '（' + Math.round(k * 100) + '%）' : '') + '</span>';
+  }
   const m = def.airMul == null ? 1 : def.airMul;
   if (m <= 0) return '<span style="color:#e08b6a">打不到</span>';
   const pct = Math.round(m * 100);
@@ -1900,8 +1904,8 @@ function updateTowers(dt) {
     if (t.flash > 0) t.flash -= dt;
     if (def.kind === 'slow') {
       if (t.cd <= 0) {
-        // 黏液只对地面单位生效，飞行单位不受影响
-        const targets = inRange(t, upgradeRange(t)).filter(e => !e.air);
+        // 原版黏液对飞行单位同样减速（airSlow 控制对空力度，1 = 与地面同级）
+        const targets = inRange(t, upgradeRange(t));
         if (targets.length) {
           targets.sort((a, b) => progress(b) - progress(a));
           const target = targets[0];
@@ -1913,7 +1917,8 @@ function updateTowers(dt) {
             x0: t.x + Math.cos(t.angle) * 16, y0: t.y + Math.sin(t.angle) * 16,
             x1: target.x, y1: target.y - 4, k: 0,
             dur: Math.max(0.07, dd / 820),        // 飞行时间（快，但看得见弹道）
-            amt: lvl(def.slow, t), sdur: def.dur || 1.6, r: lvl(def.puddleR, t), target
+            amt: lvl(def.slow, t) * (target.air ? (def.airSlow == null ? 1 : def.airSlow) : 1),
+            sdur: def.dur || 1.6, r: lvl(def.puddleR, t), target
           });
           sfx('goo');
         }
@@ -2106,7 +2111,7 @@ function updateGoo(dt) {
     if (b.k >= 1) {
       b.done = true;
       const hit = b.target;
-      if (hit && !hit.dead && !hit.air) {
+      if (hit && !hit.dead) {
         applySlow(hit, b.amt, b.sdur);
         hit.hit = Math.max(hit.hit || 0, .12);
         splatGoo(hit.x, hit.y, b.x0, b.y0);
@@ -2937,7 +2942,8 @@ function drawSpriteEnemy(e, ang) {
       ctx.restore();
     }
   } else drawE({ flip });
-  if (e.slowT > 0 && !e.air) {
+  if (e.slowT > 0) {
+    // 空中单位也会被黏液减速（原版行为），脚下同样留一片绿痕
     if (e.slowIce) drawFrostCoat(e, z, foot - bob + sus);
     else drawGooStain(e, z, foot - bob + sus);
   }
@@ -3916,7 +3922,7 @@ function buildTowerBar(keys) {
   b.appendChild(ic);
   const nm = document.createElement('span'); nm.textContent = def.name; b.appendChild(nm);
   const pr = document.createElement('em'); pr.textContent = '$' + towerPrice(key); b.appendChild(pr);
-  const role = { gatling:'单体·对空弱', goo:'减速·仅地面', missile:'溅射·主防空',
+  const role = { gatling:'单体·对空弱', goo:'减速·含空中', missile:'溅射·主防空',
     tesla:'连锁·对空一般', flame:'灼烧·对空一般', mortar:'超远·对空差',
     frost:'减速·对空', laser:'光束·主防空' }[key] || '';
   const rl = document.createElement('u'); rl.textContent = role; b.appendChild(rl);
