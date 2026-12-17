@@ -1064,7 +1064,7 @@ function applyMap(mapKey) {
   ENTRANCE = { c: MAP.entrances[0][0], r: MAP.entrances[0][1] };
   blocked.fill(0);
   for (const o of MAP.obstacles) blocked[idx(o[0], o[1])] = 2;
-  roadSig = '';
+  roadSig = ''; TOWER_SIG_N = -1;
   paintGround();
   paintObstacles();
 }
@@ -1196,6 +1196,7 @@ async function slotSave(rawName, pub, hallName, localOnly, allowOver) {
   try {
     const up = await hallPush(who, hrec);
     if (up && up.ok) { rank = up.rank || 0; posted = true; await hallPull(); }
+    else if (up && up.error) { rank = 0; posted = false; toast('成绩没上榜：' + up.error, 3200); }
     else { rank = hallSubmit(who, hrec).rank; posted = true; }
   } catch (e) { rank = hallSubmit(who, hrec).rank; posted = true; }
   const arr = slotAll(), j = arr.findIndex(x => x.name === name);
@@ -2348,6 +2349,26 @@ groundCanvas.width = W * DPR; groundCanvas.height = H * DPR;
 const roadCanvas = document.createElement('canvas');
 roadCanvas.width = W * DPR; roadCanvas.height = H * DPR;
 let roadSig = '';
+/* 塔位变化检测：逐格比对上一次的坐标，全程零字符串分配（原来每帧 map+join 一次） */
+const TOWER_SIG = new Int16Array(4096);
+let TOWER_SIG_N = -1;
+function towersMoved() {
+  const n = G.towers.length;
+  let dirty = n !== TOWER_SIG_N;
+  if (!dirty) {
+    for (let i = 0; i < n; i++) {
+      const t = G.towers[i];
+      if (TOWER_SIG[i * 2] !== t.c || TOWER_SIG[i * 2 + 1] !== t.r) { dirty = true; break; }
+    }
+  }
+  if (dirty) {
+    TOWER_SIG_N = n;
+    for (let i = 0; i < n && i * 2 + 1 < TOWER_SIG.length; i++) {
+      TOWER_SIG[i * 2] = G.towers[i].c; TOWER_SIG[i * 2 + 1] = G.towers[i].r;
+    }
+  }
+  return dirty;
+}
 
 /* ---------- 绘制小工具 ---------- */
 function rr(g, x, y, w, h, r) {
@@ -2359,15 +2380,24 @@ function rr(g, x, y, w, h, r) {
   g.arcTo(x, y, x + w, y, r);
   g.closePath();
 }
+/* 软阴影只做一次渐变，之后按需缩放贴图 —— 原本每个塔/每帧都要新建一次径向渐变 */
+let SHADOW_SPR = null;
 function shadowBlob(g, x, y, rx, ry, a) {
+  if (!SHADOW_SPR) {
+    const S = 64;
+    SHADOW_SPR = document.createElement('canvas');
+    SHADOW_SPR.width = SHADOW_SPR.height = S * 2;
+    const s2 = SHADOW_SPR.getContext('2d');
+    s2.translate(S, S);
+    const grd = s2.createRadialGradient(0, 0, 0, 0, 0, S);
+    grd.addColorStop(0, 'rgba(0,0,0,1)');
+    grd.addColorStop(.65, 'rgba(0,0,0,.45)');
+    grd.addColorStop(1, 'rgba(0,0,0,0)');
+    s2.fillStyle = grd; s2.beginPath(); s2.arc(0, 0, S, 0, 6.283); s2.fill();
+  }
   g.save();
-  g.translate(x, y); g.scale(1, ry / rx);
-  const grd = g.createRadialGradient(0, 0, 0, 0, 0, rx);
-  grd.addColorStop(0, 'rgba(0,0,0,' + a + ')');
-  grd.addColorStop(.65, 'rgba(0,0,0,' + (a * .45) + ')');
-  grd.addColorStop(1, 'rgba(0,0,0,0)');
-  g.fillStyle = grd;
-  g.beginPath(); g.arc(0, 0, rx, 0, 6.283); g.fill();
+  g.globalAlpha = a;
+  g.drawImage(SHADOW_SPR, x - rx, y - ry, rx * 2, ry * 2);
   g.restore();
 }
 function glowSpot(g, x, y, r, rgb, a) {
@@ -2852,6 +2882,44 @@ function drawL4Aura(t) {
   ctx.restore();
 }
 
+/* =========================================================
+   塔身烘焙（v1.0.39）
+   —— 每次 drawTower 都会重设 shadowBlur 与 ctx.filter，100 座塔就是 100 次
+      图层合成，Chrome 直接卡死。这里把「等级圈 + 滤镜 + 阴影 + 塔身贴图」
+      一次性画进离屏 canvas（按塔型 × 等级缓存），运行时只剩一次 drawImage。
+   ========================================================= */
+const TOWER_SPR = new Map();
+function towerSprite(def, level) {
+  const key = def.key + '|' + level;
+  const hit = TOWER_SPR.get(key);
+  if (hit) return hit;
+  const z = sprSize(def.sprTower, def.sprScale || 0.78);
+  const pad = 16;
+  const w = Math.ceil(z.w), h = Math.ceil(z.h);
+  const dpr = Math.max(1, Math.min(2, window.devicePixelRatio || 1));
+  const cv = document.createElement('canvas');
+  cv.width = Math.ceil((w + pad * 2) * dpr);
+  cv.height = Math.ceil((h + pad * 2) * dpr);
+  const g = cv.getContext('2d');
+  g.setTransform(dpr, 0, 0, dpr, 0, 0);
+  g.translate(pad + w / 2, pad + h / 2);
+  const ringCol = ['#c8873c', '#a8bdd4', '#ffce6b'][Math.min(3, level) - 1] || '#ffce6b';
+  g.globalAlpha = .05; g.fillStyle = ringCol;
+  g.beginPath(); g.arc(0, 0, z.w * .44, 0, 6.283); g.fill();
+  g.globalAlpha = .16; g.strokeStyle = ringCol; g.lineWidth = 1.2;
+  g.beginPath(); g.arc(0, 0, z.w * .44, 0, 6.283); g.stroke();
+  g.globalAlpha = 1;
+  const tierB = level === 3 ? 1.07 : (level === 2 ? 1.02 : 1);
+  if (def.bright) g.filter = 'brightness(' + (def.bright * tierB).toFixed(3) + ') saturate(' + (level === 3 ? 1.12 : 1.04) + ')';
+  else if (level >= 3) g.filter = 'brightness(' + tierB + ') saturate(1.1)';
+  g.shadowColor = 'rgba(8,14,6,.62)'; g.shadowBlur = 7; g.shadowOffsetY = 3;
+  const sm = SPR_META[def.sprTower];
+  g.drawImage(sprImg(def.sprTower), sm.x, sm.y, sm.w, sm.h, -z.w / 2, -z.h / 2, z.w, z.h);
+  const spr = { cv, w: w + pad * 2, h: h + pad * 2, ox: pad + w / 2, oy: pad + h / 2 };
+  TOWER_SPR.set(key, spr);
+  return spr;
+}
+
 function drawTower(t) {
   const s = 1 + (Math.min(3, t.level) - 1) * 0.05;
   const pop = t.pop > 0 ? 1 + t.pop * 0.22 : 1;      // 刚升级时的弹一下
@@ -2861,27 +2929,18 @@ function drawTower(t) {
   const def = tdef(t);
   if (def.sprTower) {
     // 贴图炮塔：整座随瞄准角旋转（贴图炮口朝左，故 +PI）
-    const z = sprSize(def.sprTower, def.sprScale || 0.78);
     const k = (1 + (Math.min(3, t.level) - 1) * 0.06 + (t.level > 3 ? 0.05 : 0)) * pop;
-    // 等级色环：铜 → 银 → 金
-    const ringCol = ['#c8873c', '#a8bdd4', '#ffce6b'][t.level - 1] || '#ffce6b';
     ctx.save();
     ctx.translate(t.x, t.y);
-    ctx.globalAlpha = .05;
-    ctx.beginPath(); ctx.arc(0, 0, z.w * .44 * k, 0, 6.283); ctx.fillStyle = ringCol; ctx.fill();
-    ctx.globalAlpha = .16;
-    ctx.beginPath(); ctx.arc(0, 0, z.w * .44 * k, 0, 6.283); ctx.lineWidth = 1.2; ctx.strokeStyle = ringCol; ctx.stroke();
-    ctx.globalAlpha = 1;
     ctx.rotate(towerRot(t));
     ctx.scale(k, k);
-    const tierB = t.level === 3 ? 1.07 : (t.level === 2 ? 1.02 : 1);
-    ctx.shadowColor = 'rgba(8,14,6,.62)'; ctx.shadowBlur = 7; ctx.shadowOffsetY = 3;
-    if (def.bright) ctx.filter = 'brightness(' + (def.bright * tierB).toFixed(3) + ') saturate(' + (t.level === 3 ? 1.12 : 1.04) + ')';
-    else if (t.level >= 3) ctx.filter = 'brightness(' + tierB + ') saturate(1.1)';
     if (sprReady(def.sprTower)) {
-      const sm = SPR_META[def.sprTower], simg = sprImg(def.sprTower);
-      ctx.drawImage(simg, sm.x, sm.y, sm.w, sm.h, -z.w / 2, -z.h / 2, z.w, z.h);
-      ctx.shadowColor = 'transparent'; ctx.shadowBlur = 0; ctx.shadowOffsetY = 0;
+      const spr = towerSprite(def, t.level);      // 滤镜/阴影/等级圈都烘焙在图里
+      ctx.drawImage(spr.cv, -spr.ox, -spr.oy, spr.w, spr.h);
+    } else {
+      const z = sprSize(def.sprTower, def.sprScale || 0.78);
+      const sm = SPR_META[def.sprTower];
+      ctx.drawImage(sprImg(def.sprTower), sm.x, sm.y, sm.w, sm.h, -z.w / 2, -z.h / 2, z.w, z.h);
     }
     ctx.restore();
     if (t.flash > 0) {
@@ -3772,6 +3831,7 @@ function drawBossBar() {
 /* =========================================================
    主绘制
    ========================================================= */
+const _drawOrder = [];          // 每帧复用的绘制顺序表，避免 filter+sort 每分钟上千次分配
 function draw() {
   ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
   ctx.save();
@@ -3782,8 +3842,7 @@ function draw() {
   ctx.drawImage(groundCanvas, 0, 0, W, H);
   ctx.drawImage(obstacleCanvas, 0, 0, W, H);
 
-  const sig = G.towers.length + '|' + G.towers.map(t => t.c + ',' + t.r).join(';');
-  if (sig !== roadSig) { roadSig = sig; paintRoad(); }
+  if (towersMoved()) paintRoad();
   ctx.drawImage(roadCanvas, 0, 0, W, H);
 
   if (G.showGrid) {
@@ -3801,8 +3860,10 @@ function draw() {
   for (const t of G.towers) drawTower(t);
 
   if (G.escortMode) drawEscort();
-  const order = G.enemies.filter(e => !e.dead).sort((a, b) => (a.air ? 1 : 0) - (b.air ? 1 : 0) || a.y - b.y);
-  for (const e of order) drawEnemy(e);
+  _drawOrder.length = 0;
+  for (const e of G.enemies) if (!e.dead) _drawOrder.push(e);
+  _drawOrder.sort((a, b) => (a.air ? 1 : 0) - (b.air ? 1 : 0) || a.y - b.y);
+  for (const e of _drawOrder) drawEnemy(e);
 
   for (const s of G.shots) drawShot(s);
   drawFx();
@@ -3864,6 +3925,9 @@ function loop(now) {
   if (G.banner) { G.banner.life -= raw; if (G.banner.life <= 0) G.banner = null; }
   if (G.shake > 0) G.shake = Math.max(0, G.shake - raw * 2);
   updateFx(raw);
+  if (G.fx.length > 240) G.fx.splice(0, G.fx.length - 240);
+  if (G.floats.length > 120) G.floats.splice(0, G.floats.length - 120);
+  if (G.shots.length > 400) G.shots.splice(0, G.shots.length - 400);
   if ((G._skT = (G._skT || 0) + raw) > 0.25) { G._skT = 0; updateSkillBar(); }
   if (!G.timeLimit) {
     const sec = Math.floor(G.playT || 0);

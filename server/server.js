@@ -422,6 +422,7 @@ AUTH = require('./auth.js')({ db, now, clean, int, audit, sendMail, setting, set
 
 const sessions = new Map();     // token -> {exp, uid}（uid 为空表示管理员）
 const evThrottle = new Map();   // ip -> 上次记录事件时间
+const hallGuard = new Map();    // ip -> {n,t} 榜单提交限流
 const newToken = () => crypto.randomBytes(24).toString('hex');
 const auth = req => {
   const t = (req.headers.authorization || '').replace(/^Bearer\s+/i, '') ||
@@ -514,6 +515,16 @@ const server = http.createServer(async (req, res) => {
 
     /* 提交成绩 */
     if (p === '/api/hall' && req.method === 'POST') {
+      /* 反作弊闸门一：同一 IP 每分钟最多 8 次上报（正常一局只报一次） */
+      const gk = 'h:' + ip;
+      const g = hallGuard.get(gk) || { n: 0, t: now() };
+      if (now() - g.t > 60000) { g.n = 0; g.t = now(); }
+      g.n++; hallGuard.set(gk, g);
+      if (hallGuard.size > 4000) hallGuard.clear();
+      if (g.n > 8) {
+        audit(ip, 'hall-reject', false, 'rate');
+        return okJson(res, { ok: false, error: '提交太频繁，1 分钟后再试' }, 429);
+      }
       const body = await readBody(req);
       try { eventLog(req, ip, 'hall-upload', (body.rec && (body.rec.map + '/' + body.rec.diff + '/' + body.rec.mode + ' 波' + (body.rec.wave || 0))) || ''); } catch (e) {}
       const name = clean(body.name, 16).trim() || '无名氏';
@@ -538,6 +549,19 @@ const server = http.createServer(async (req, res) => {
         saved: r.saved ? 1 : 0,
         date: int(r.date || now(), 0, 1e15)
       };
+      /* 反作弊闸门二：按「波次」推物理上限。客户端上报终究可伪造，这里只拦一眼假的数：
+         每波最多 220 个敌人、每杀最多折 8e6 分、每波至少 0.4 秒（4× 倍速的下限）、生命不超 30 */
+      const bad = [];
+      if (rec.score > rec.wave * 8e6 + 1e6) bad.push('score');
+      if (rec.kills > rec.wave * 260 + 20) bad.push('kills');
+      if (rec.wave > 0 && rec.ms < rec.wave * 400) bad.push('duration');
+      if (rec.lives > 30) bad.push('lives');
+      if (rec.mode !== 'endless' && rec.wave > 100) bad.push('wave');
+      if (bad.length) {
+        audit(ip, 'hall-reject', false, bad.join(','));
+        try { eventLog(req, ip, 'hall-reject', (rec.map || '') + '/' + (rec.mode || '') + ' 波' + rec.wave + ' 分' + rec.score + ' 拒:' + bad.join(','), name); } catch (e) {}
+        return okJson(res, { ok: false, error: '成绩校验没通过（' + bad.join(' / ') + '）' }, 400);
+      }
       const old = db.prepare('SELECT * FROM hall WHERE name = ?').get(name);
       let stored = false;
       if (!old) {
