@@ -209,6 +209,24 @@
     </div>
 
     <div class="card">
+      <div class="row" style="margin-top:0">
+        <b>游戏参数设置</b>
+        <span class="hint" id="cfgVer"></span>
+        <span style="flex:1"></span>
+        <button class="ghost" id="btnCfgReload">重新读取</button>
+        <button class="pri" id="btnCfgSave">保存</button>
+      </div>
+      <p class="hint" style="margin:6px 0 10px">只开放「三档难度」和「全局平衡」两组纯数值。保存后写进数据库，玩家端每 45 秒拉一次配置：<b>新开局的难度卡、正在打的这一局的怪血/火力/射程都会跟着变</b>（已开局的资金和生命不追溯）。改坏了点「恢复默认」即可。</p>
+      <div id="cfgBody"></div>
+      <div class="row">
+        <button class="ghost" id="btnCfgDefDiff">恢复默认：难度</button>
+        <button class="ghost" id="btnCfgDefBal">恢复默认：平衡</button>
+        <button class="ghost" id="btnCfgDefAll">全部恢复默认</button>
+      </div>
+      <div class="msg" id="msgCfg"></div>
+    </div>
+
+    <div class="card">
       <b>修改密码</b>
       <div class="grid2">
         <div><label>当前密码</label><input id="oldPwd" type="password" autocomplete="off"></div>
@@ -237,10 +255,130 @@ const api = (p, opt) => fetch(APPBASE + p, Object.assign({ headers: Object.assig
 
 function say(el, txt, ok) { const e = $(el); e.textContent = txt; e.className = 'msg ' + (ok ? 'ok' : 'err'); }
 
+/* ---------- 游戏参数（难度三档 + 全局平衡） ---------- */
+const CFG_LABEL = {
+  'diff.*.hp': ['怪物血量系数', '乘在所有敌人血量上，越大越肉'],
+  'diff.*.cnt': ['怪物数量系数', '乘在单波人数上'],
+  'diff.*.money': ['开局资金', '新开局的初始 $'],
+  'diff.*.lives': ['生命', '新开局的初始血量'],
+  'bal.rangeK': ['射程系数', '所有塔的射程倍率（原版约 2 格 ≈ 0.78）'],
+  'bal.dmgK': ['火力系数', '所有塔伤害倍率，面板数字同步变'],
+  'bal.dmgKChal': ['挑战火力补偿', '只在「挑战 · 原版」生效，抵消 dmgK'],
+  'bal.hpLin': ['血量线性增长', '每波 +hpLin 倍'],
+  'bal.hpExp': ['血量指数（幂）', '配合分母，越大后期越陡'],
+  'bal.hpDiv': ['血量指数分母', '越大越平缓'],
+  'bal.hpAll.*': ['全局加厚', '该难度再乘一次'],
+  'bal.heavyK.*': ['重装加厚', '坦克/机甲/BOSS 单独再乘'],
+  'bal.killRate': ['击杀收益系数', '赏金 = 敌人 reward × 该值'],
+  'bal.bonusBase': ['每波基础奖励', '$'],
+  'bal.bonusPerWave': ['每波奖励斜率', '每波再加这么多'],
+  'bal.hundredCap': ['百关血量封顶', '百关模式 40 波后的基准'],
+  'bal.bossHpK': ['BOSS 系数', '0.8 = BOSS 血量打八折'],
+  'bal.wallPrice': ['砖塔价格线', '造价 ≤ 该值的塔算「墙」'],
+  'bal.priceWave': ['塔价随波涨', '>0 才生效，0 = 固定价'],
+  'bal.priceMax': ['涨价封顶', '倍率上限'],
+  'bal.heavyKChal': ['挑战额外重装', '预留字段，一般留 1.0'],
+  'bal.hugPath': ['强制贴路', 'true = $10 以上塔必须紧贴路面']
+};
+const CFG_GROUP = {
+  diff: ['easy', 'normal', 'hard'],
+  bal: ['hpAll', 'heavyK']
+};
+const CFG_NAMES = { easy: '简单', normal: '普通', hard: '困难', hpAll: '三档全局加厚', heavyK: '重装单位加厚', tank: '坦克', robot: '机甲', boss: 'BOSS' };
+let cfgDef = null;
+
+function cfgLabelOf(path, leaf) {
+  return CFG_LABEL[path] || CFG_LABEL[path.replace(/\.[^.]*$/, '.*')] || [leaf, ''];
+}
+function cfgFields(obj, prefix, filter) {
+  const out = [];
+  for (const k of Object.keys(obj)) {
+    const v = obj[k];
+    if (v && typeof v === 'object') {
+      if (filter && filter.indexOf(k) < 0) continue;
+      for (const k2 of Object.keys(v)) out.push({ path: prefix + '.' + k + '.' + k2, key: k2, val: v[k2], leaf: k2 });
+    } else out.push({ path: prefix + '.' + k, key: k, val: v, leaf: k });
+  }
+  return out;
+}
+function cfgInput(f) {
+  const lb = cfgLabelOf(f.path, f.leaf);
+  const name = (CFG_NAMES[f.leaf] ? CFG_NAMES[f.leaf] + ' · ' : '') + lb[0];
+  if (typeof f.val === 'boolean') {
+    return '<div><label title="' + lb[1] + '">' + esc(name) + '</label><select data-cfg="' + f.path + '">' +
+      '<option value="true"' + (f.val ? ' selected' : '') + '>true（开启）</option>' +
+      '<option value="false"' + (!f.val ? ' selected' : '') + '>false（关闭）</option></select></div>';
+  }
+  return '<div><label title="' + esc(lb[1]) + '">' + esc(name) + '</label>' +
+    '<input data-cfg="' + f.path + '" type="number" step="any" value="' + f.val + '"></div>';
+}
+function renderCfg(c) {
+  if (!c) return;
+  const out = [];
+  for (const d of ['easy', 'normal', 'hard']) {
+    out.push('<div style="margin-top:12px"><b style="color:var(--gold)">' + CFG_NAMES[d] + '（' + d + '）</b>' +
+      '<div class="grid2" style="grid-template-columns:repeat(4,1fr);gap:8px">' +
+      cfgFields(c.diff[d], 'diff.' + d).map(cfgInput).join('') + '</div></div>');
+  }
+  const flat = {}, nested = {};
+  for (const k of Object.keys(c.bal)) {
+    const v = c.bal[k];
+    if (v && typeof v === 'object') { nested[k] = v; } else { flat[k] = v; }
+  }
+  out.push('<div style="margin-top:14px"><b style="color:var(--gold)">全局平衡（bal）</b>' +
+    '<div class="grid2" style="grid-template-columns:repeat(4,1fr);gap:8px">' +
+    cfgFields(flat, 'bal').map(cfgInput).join('') + '</div></div>');
+  for (const g of ['hpAll', 'heavyK']) {
+    out.push('<div style="margin-top:10px"><b style="color:var(--gold)">' + CFG_NAMES[g] + '（bal.' + g + '）</b>' +
+      '<div class="grid2" style="grid-template-columns:repeat(4,1fr);gap:8px">' +
+      cfgFields(nested[g] || {}, 'bal.' + g).map(cfgInput).join('') + '</div></div>');
+  }
+  $('cfgBody').innerHTML = out.join('');
+  $('cfgVer').textContent = '版本 ' + (c.ver || '-');
+}
+
+async function loadCfg() {
+  const r = await api('/api/admin/config');
+  if (!r.ok) { if (r.error === '登录已过期') { token = ''; showPanel(false); } return; }
+  cfgDef = r.def;
+  renderCfg(r);
+}
+function collectCfg() {
+  const body = { diff: {}, bal: {} };
+  const put = (path, val) => {
+    const seg = path.split('.');
+    let o = body[seg[0]];
+    for (let i = 1; i < seg.length - 1; i++) { o[seg[i]] = o[seg[i]] || {}; o = o[seg[i]]; }
+    o[seg[seg.length - 1]] = val;
+  };
+  document.querySelectorAll('[data-cfg]').forEach(el => {
+    let v = el.value;
+    if (el.tagName === 'SELECT') v = v === 'true';
+    else { v = Number(v); if (v === '' || !isFinite(v)) v = 0; }
+    put(el.getAttribute('data-cfg'), v);
+  });
+  return body;
+}
+$('btnCfgReload').onclick = loadCfg;
+$('btnCfgSave').onclick = async () => {
+  const r = await api('/api/admin/config', { method: 'POST', body: JSON.stringify(collectCfg()) });
+  if (r.ok) { renderCfg(r); say('msgCfg', '已保存，玩家端 45 秒内生效（已开局的下一波就吃新血量）', true); }
+  else say('msgCfg', r.error || '保存失败', false);
+};
+async function resetCfg(group, label) {
+  if (!confirm('确定把「' + label + '」恢复成代码里的默认值？')) return;
+  const r = await api('/api/admin/config/reset', { method: 'POST', body: JSON.stringify({ group }) });
+  if (r.ok) { renderCfg(r); say('msgCfg', '已恢复默认：' + label, true); }
+  else say('msgCfg', r.error || '恢复失败', false);
+}
+$('btnCfgDefDiff').onclick = () => resetCfg('diff', '难度三档');
+$('btnCfgDefBal').onclick = () => resetCfg('bal', '全局平衡');
+$('btnCfgDefAll').onclick = () => resetCfg('all', '全部参数');
+
 function showPanel(on) {
   $('loginCard').classList.toggle('hide', on);
   $('panel').classList.toggle('hide', !on);
-  if (on) { loadList(); loadMail(); loadUsers(); loadSys(); loadAccount(); loadEvents(); }
+  if (on) { loadList(); loadMail(); loadUsers(); loadSys(); loadAccount(); loadEvents(); loadCfg(); }
 }
 
 $('btnLogin').onclick = async () => {

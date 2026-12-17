@@ -1546,6 +1546,61 @@ let AIR_HP_K = 0.85;                     // 空中单位的血量系数（独立
 const BAL = { hugPath: false, rangeK: 0.78, dmgK: 0.78, dmgKChal: 1.30, priceWave: 0.0, priceMax: 1.0, wallPrice: 5, heavyK: { tank: 1.60, robot: 1.85, boss: 1.60 }, heavyKChal: 1.0, hpLin: 0.14, hpExp: 2.0, hpDiv: 27, hpAll: { easy: 1.15, normal: 1.25, hard: 1.35 }, killRate: 0.34, bonusBase: 5, bonusPerWave: 1.3, hundredCap: 9, bossHpK: 0.80 };
 /* 百关长征：不设塔位上限，但前 24 座免维护，之后每座每波收维护费 —— 铺满整张图会被拖垮 */
 const UPK_FREE = 24, UPK_COST = { easy: 3, normal: 5, hard: 7 };
+
+/* =========================================================
+   后台可调参数（难度三档 DIFFS + 全局平衡 BAL）
+   —— 管理后台「游戏参数设置」改完写进 SQLite，这里开局拉一次、之后每 45 秒拉一次，
+      拿到就直接覆盖 DIFFS / BAL 的字段（对象就地改，不换引用）：
+      怪血、火力、射程、赏金下一波立刻生效；资金和生命只影响新开局。
+   —— doubao.link 预览版没有后端，请求失败就当没这回事，用代码里的默认值。
+   ========================================================= */
+function cfgBase() {
+  let p = location.pathname;
+  if (/\/[^/]*\.[a-z0-9]+$/i.test(p)) p = p.replace(/\/[^/]*$/, '/');
+  else if (p.charAt(p.length - 1) !== '/') p += '/';
+  return p + 'api/config';
+}
+const cfgNum = v => typeof v === 'number' && isFinite(v);
+let CFG_VER = null, CFG_ON = false;
+function applyTune(j) {
+  if (!j || !j.diff || !j.bal) return 0;
+  let n = 0;
+  for (const d of ['easy', 'normal', 'hard']) {
+    const src = j.diff[d], t = DIFFS[d];
+    if (!src || !t) continue;
+    for (const k of ['hp', 'cnt', 'money', 'lives']) if (cfgNum(src[k])) { t[k] = src[k]; n++; }
+  }
+  const B = j.bal;
+  for (const k of ['rangeK', 'dmgK', 'dmgKChal', 'hpLin', 'hpExp', 'hpDiv', 'killRate', 'bonusBase',
+    'bonusPerWave', 'hundredCap', 'bossHpK', 'wallPrice', 'priceWave', 'priceMax', 'heavyKChal']) {
+    if (cfgNum(B[k])) { BAL[k] = B[k]; n++; }
+  }
+  if (typeof B.hugPath === 'boolean') { BAL.hugPath = B.hugPath; n++; }
+  for (const d of ['easy', 'normal', 'hard']) if (B.hpAll && cfgNum(B.hpAll[d])) { BAL.hpAll[d] = B.hpAll[d]; n++; }
+  for (const e of ['tank', 'robot', 'boss']) if (B.heavyK && cfgNum(B.heavyK[e])) { BAL.heavyK[e] = B.heavyK[e]; n++; }
+  return n;
+}
+function cfgSync(first) {
+  let req;
+  try { req = fetch(cfgBase(), { cache: 'no-store' }); } catch (e) { return; }
+  req.then(x => (x && x.ok ? x.json() : null)).then(j => {
+    if (!j || !j.ok) return;
+    const ver = String(j.ver == null ? '' : j.ver);
+    if (ver && ver === CFG_VER) return;
+    CFG_VER = ver; CFG_ON = true;
+    if (!applyTune(j)) return;
+    if (!first) { try { toast('管理员已更新游戏参数'); } catch (e) {} }
+    setTimeout(() => {
+      try {
+        if (typeof showOverlay === 'function' && typeof overlay !== 'undefined' &&
+          overlay && overlay.style.display !== 'none') showOverlay('start');
+      } catch (e) {}
+    }, 30);
+  }).catch(() => {});
+}
+cfgSync(true);
+setInterval(() => { if (!document.hidden) cfgSync(false); }, 45000);
+document.addEventListener('visibilitychange', () => { if (!document.hidden) cfgSync(false); });
 /* 塔价随波次上涨的开关：priceWave > 0 才生效（默认 0 = 全模式固定按原版价，涨价的活留给 hpScale） */
 let PRICE_WAVE = 1;                                    // 由 newGame / startWave 同步，避免初始化期读 G
 function priceMul() {

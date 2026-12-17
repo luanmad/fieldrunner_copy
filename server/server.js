@@ -107,6 +107,12 @@ CREATE TABLE IF NOT EXISTS event(
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   ts INTEGER, ip TEXT, uid INTEGER, name TEXT, act TEXT, detail TEXT, ua TEXT
 );
+CREATE TABLE IF NOT EXISTS gamecfg(
+  k TEXT PRIMARY KEY,
+  v TEXT,
+  updated INTEGER NOT NULL DEFAULT 0,
+  who TEXT
+);
 CREATE INDEX IF NOT EXISTS idx_event_ts ON event(ts);
 `);
 try { db.exec('ALTER TABLE admin ADD COLUMN email_verified INTEGER NOT NULL DEFAULT 0'); } catch (e) {}
@@ -241,6 +247,101 @@ function setting(k, dflt) {
   const row = db.prepare('SELECT v FROM settings WHERE k = ?').get(k);
   return (row && row.v != null && row.v !== '') ? row.v : dflt;
 }
+
+/* =========================================================
+   游戏参数（后台可视化调参）
+   ---------------------------------------------------------
+   只开放「三档难度 DIFFS」和「全局平衡 BAL」两组：它们是纯数值，
+   改动不会破坏地图/塔表/波次的结构。其它参数（TOWERS / ENEMIES /
+   MAPS / CHAL）要动结构，仍走代码 + 发版。
+   存储：gamecfg 表，k='diff' / 'bal'，v 为 JSON；表里没有该行 = 用默认值。
+   ========================================================= */
+const CFG_DEF = {
+  diff: {
+    easy:   { hp: 0.80, cnt: 0.82, money: 100, lives: 30 },
+    normal: { hp: 1.05, cnt: 1.02, money: 60,  lives: 20 },
+    hard:   { hp: 1.34, cnt: 1.18, money: 45,  lives: 12 }
+  },
+  bal: {
+    rangeK: 0.78, dmgK: 0.78, dmgKChal: 1.30,
+    hpLin: 0.14, hpExp: 2.0, hpDiv: 27,
+    hpAll:   { easy: 1.15, normal: 1.25, hard: 1.35 },
+    heavyK:  { tank: 1.60, robot: 1.85, boss: 1.60 },
+    killRate: 0.34, bonusBase: 5, bonusPerWave: 1.3,
+    hundredCap: 9, bossHpK: 0.80, wallPrice: 5,
+    priceWave: 0.0, priceMax: 1.0, heavyKChal: 1.0,
+    hugPath: false
+  }
+};
+/* 每个字段的允许区间：[最小, 最大, 是否取整]，防止后台手滑填出 1e9 把服整体玩坏 */
+const CFG_LIM = {
+  'diff.*.hp': [0.20, 5, 0], 'diff.*.cnt': [0.10, 3, 0],
+  'diff.*.money': [0, 9999, 1], 'diff.*.lives': [1, 99, 1],
+  'bal.rangeK': [0.30, 3, 0], 'bal.dmgK': [0.10, 5, 0], 'bal.dmgKChal': [0.10, 5, 0],
+  'bal.hpLin': [0, 2, 0], 'bal.hpExp': [1, 4, 0], 'bal.hpDiv': [2, 200, 0],
+  'bal.hpAll.*': [0.20, 5, 0], 'bal.heavyK.*': [0.20, 5, 0],
+  'bal.killRate': [0, 3, 0], 'bal.bonusBase': [0, 999, 0], 'bal.bonusPerWave': [0, 100, 0],
+  'bal.hundredCap': [1, 99, 0], 'bal.bossHpK': [0.10, 5, 0], 'bal.wallPrice': [0, 999, 1],
+  'bal.priceWave': [0, 2, 0], 'bal.priceMax': [1, 5, 0], 'bal.heavyKChal': [0.20, 5, 0]
+};
+const cfgLimOf = path => {
+  if (CFG_LIM[path]) return CFG_LIM[path];
+  const seg = path.split('.');
+  for (let i = 1; i < seg.length; i++) {
+    const p2 = seg.map((x, j) => (j === i ? '*' : x)).join('.');
+    if (CFG_LIM[p2]) return CFG_LIM[p2];
+  }
+  return null;
+};
+function cfgLoad() {
+  const out = JSON.parse(JSON.stringify(CFG_DEF));
+  for (const g of ['diff', 'bal']) {
+    const row = db.prepare('SELECT v FROM gamecfg WHERE k = ?').get(g);
+    if (!row || !row.v) continue;
+    let o; try { o = JSON.parse(row.v); } catch (e) { continue; }
+    for (const k of Object.keys(out[g])) {
+      const dv = out[g][k], nv = o[k];
+      if (nv == null) continue;
+      if (dv && typeof dv === 'object') {
+        for (const k2 of Object.keys(dv)) if (typeof nv[k2] === 'number' && isFinite(nv[k2])) dv[k2] = nv[k2];
+      } else if (typeof dv === 'boolean' ? typeof nv === 'boolean' : (typeof nv === 'number' && isFinite(nv))) {
+        out[g][k] = nv;
+      }
+    }
+  }
+  return out;
+}
+function cfgWalk(target, patch, prefix, errs) {
+  for (const k of Object.keys(patch || {})) {
+    if (!(k in target)) { errs.push((prefix ? prefix + '.' : '') + k + ' 不是可调项'); continue; }
+    const path = prefix ? prefix + '.' + k : k;
+    const tv = target[k], nv = patch[k];
+    if (tv && typeof tv === 'object') {
+      if (!nv || typeof nv !== 'object') { errs.push(path + ' 结构不对'); continue; }
+      cfgWalk(tv, nv, path, errs);
+      continue;
+    }
+    if (typeof tv === 'boolean') {
+      if (typeof nv !== 'boolean') { errs.push(path + ' 只能是 true / false'); continue; }
+      target[k] = nv; continue;
+    }
+    const n = Number(nv);
+    if (!isFinite(n)) { errs.push(path + ' 必须是数字'); continue; }
+    const lim = cfgLimOf(path) || [0, 99999, 0];
+    if (n < lim[0] || n > lim[1]) { errs.push(path + ' 要在 ' + lim[0] + ' ~ ' + lim[1] + ' 之间'); continue; }
+    target[k] = lim[2] ? Math.round(n) : Math.round(n * 1000) / 1000;
+  }
+}
+function cfgSave(group, obj, who) {
+  db.prepare('INSERT INTO gamecfg(k,v,updated,who) VALUES(?,?,?,?) ON CONFLICT(k) DO UPDATE SET v=excluded.v, updated=excluded.updated, who=excluded.who')
+    .run(group, JSON.stringify(obj), now(), who || 'admin');
+}
+function cfgVer() {
+  const rows = db.prepare('SELECT k, updated FROM gamecfg').all() || [];
+  const m = {}; for (const r of rows) m[r.k] = r.updated;
+  return (m.diff || 0) + '-' + (m.bal || 0);
+}
+
 function setSetting(k, v) {
   db.prepare('INSERT INTO settings(k,v) VALUES(?,?) ON CONFLICT(k) DO UPDATE SET v = excluded.v').run(k, String(v == null ? '' : v));
 }
@@ -395,6 +496,12 @@ const server = http.createServer(async (req, res) => {
         return res.end(fs.readFileSync(idx));
       }
       return okJson(res, { ok: true, name: 'fieldrunners leaderboard', time: now() });
+    }
+    /* 游戏参数：玩家端每次开局/每 45 秒拉一次，后台改完这里就变（公开，只读） */
+    if (p === '/api/config' && req.method === 'GET') {
+      const c = cfgLoad();
+      res.setHeader('Cache-Control', 'no-store');
+      return okJson(res, { ok: true, ver: cfgVer(), diff: c.diff, bal: c.bal });
     }
     if (p === '/api/ping') return okJson(res, { ok: true, time: now(), hall: db.prepare('SELECT COUNT(*) AS c FROM hall').get().c });
 
@@ -801,6 +908,39 @@ const server = http.createServer(async (req, res) => {
     }
 
     /* 管理员：审计日志 */
+    /* 管理员：游戏参数读写与恢复默认 */
+    if (p === '/api/admin/config' && req.method === 'GET') {
+      if (!auth(req)) return okJson(res, { ok: false, error: '登录已过期' }, 401);
+      const c = cfgLoad();
+      res.setHeader('Cache-Control', 'no-store');
+      return okJson(res, { ok: true, ver: cfgVer(), diff: c.diff, bal: c.bal, def: CFG_DEF, lim: CFG_LIM });
+    }
+    if (p === '/api/admin/config' && req.method === 'POST') {
+      if (!auth(req)) return okJson(res, { ok: false, error: '登录已过期' }, 401);
+      const b = await readBody(req);
+      const cur = cfgLoad(), errs = [];
+      if (b.diff) cfgWalk(cur.diff, b.diff, 'diff', errs);
+      if (b.bal) cfgWalk(cur.bal, b.bal, 'bal', errs);
+      if (errs.length) return okJson(res, { ok: false, error: errs.slice(0, 5).join('；'), errs }, 400);
+      if (b.diff) cfgSave('diff', cur.diff, 'admin');
+      if (b.bal) cfgSave('bal', cur.bal, 'admin');
+      audit(ip, 'cfg-save', true, b.diff && b.bal ? 'both' : (b.diff ? 'diff' : 'bal'));
+      try { eventLog(req, ip, 'cfg-save', (b.diff ? '难度 ' : '') + (b.bal ? '平衡' : ''), 'admin'); } catch (e) {}
+      return okJson(res, { ok: true, ver: cfgVer(), diff: cur.diff, bal: cur.bal });
+    }
+    if (p === '/api/admin/config/reset' && req.method === 'POST') {
+      if (!auth(req)) return okJson(res, { ok: false, error: '登录已过期' }, 401);
+      const b = await readBody(req);
+      const g = String(b.group || 'all');
+      if (g === 'all') db.prepare('DELETE FROM gamecfg').run();
+      else if (g === 'diff' || g === 'bal') db.prepare('DELETE FROM gamecfg WHERE k = ?').run(g);
+      else return okJson(res, { ok: false, error: 'group 只能是 diff / bal / all' }, 400);
+      const c = cfgLoad();
+      audit(ip, 'cfg-reset', true, g);
+      try { eventLog(req, ip, 'cfg-reset', g, 'admin'); } catch (e) {}
+      return okJson(res, { ok: true, ver: cfgVer(), diff: c.diff, bal: c.bal });
+    }
+
     if (p === '/api/admin/log') {
       if (!auth(req)) return okJson(res, { ok: false, error: '登录已过期' }, 401);
       return okJson(res, { ok: true, rows: db.prepare('SELECT * FROM audit ORDER BY id DESC LIMIT 200').all() });
