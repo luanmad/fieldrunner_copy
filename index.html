@@ -1540,10 +1540,10 @@ function endWave() {
    ========================================================= */
 const DODGE_ON = true, DODGE_CHANCE = 0.35;
 let AIR_HP_K = 0.85;                     // 空中单位的血量系数（独立曲线，实测标定）   // 子弹类塔对高速目标的闪避率
-const BAL = { hugPath: false, rangeK: 0.78, dmgK: 0.78, dmgKChal: 1.30, priceWave: 0.030, priceMax: 2.2, wallPrice: 5, hpLin: 0.14, hpExp: 2.0, hpDiv: 27, hpAll: { easy: 1.15, normal: 1.25, hard: 1.35 }, killRate: 0.34, bonusBase: 5, bonusPerWave: 1.3, hundredCap: 9, bossHpK: 0.80 };
+const BAL = { hugPath: false, rangeK: 0.78, dmgK: 0.78, dmgKChal: 1.30, priceWave: 0.0, priceMax: 1.0, wallPrice: 5, hpLin: 0.14, hpExp: 2.0, hpDiv: 27, hpAll: { easy: 1.15, normal: 1.25, hard: 1.35 }, killRate: 0.34, bonusBase: 5, bonusPerWave: 1.3, hundredCap: 9, bossHpK: 0.80 };
 /* 百关长征：不设塔位上限，但前 24 座免维护，之后每座每波收维护费 —— 铺满整张图会被拖垮 */
 const UPK_FREE = 24, UPK_COST = { easy: 3, normal: 5, hard: 7 };
-/* 塔价随波次上涨：铺满整条路的「塔海」在后期买不起，逼玩家用迷宫换单位火力的覆盖次数 */
+/* 塔价随波次上涨的开关：priceWave > 0 才生效（默认 0 = 全模式固定按原版价，涨价的活留给 hpScale） */
 let PRICE_WAVE = 1;                                    // 由 newGame / startWave 同步，避免初始化期读 G
 function priceMul() {
   return Math.min(BAL.priceMax, 1 + BAL.priceWave * (Math.max(1, PRICE_WAVE) - 1));
