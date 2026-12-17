@@ -722,6 +722,7 @@ const CHAL = {
   hpK:    1.60,
   hpCap:  20,
   hpLate: 0.12,   // 封顶后每波仍缓慢加血（34 波起），保证 100 波后期还有压力
+  heavyK: { tank: 2.0, robot: 2.0, boss: 2.0 },   // 原版模式：坦克 / 机甲 / BOSS 血量翻倍
   maxLvl: 3
 };
 function isChalMode() { return !!(G && G.mode === 'challenge'); }
@@ -1601,8 +1602,9 @@ function spawnEnemy(typeKey) {
   const d = ENEMIES[typeKey];
   const w = Math.max(1, G.wave);
   // 重装单位单独加厚：坦克 / 机甲 / BOSS 走同一套坡度会显得太脆，单独乘一档
-  const heavy = ((BAL.heavyK && BAL.heavyK[typeKey] != null) ? BAL.heavyK[typeKey] : 1)
-              * (isChalMode() ? (BAL.heavyKChal || 1) : 1);   // 挑战模式已经按实机调过，只吃一小档
+  const heavy = (isChalMode()
+      ? ((CHAL.heavyK && CHAL.heavyK[typeKey] != null) ? CHAL.heavyK[typeKey] : 1)   // 原版模式：重装翻倍
+      : ((BAL.heavyK && BAL.heavyK[typeKey] != null) ? BAL.heavyK[typeKey] : 1));
   const scale = hpScale(w) * (d.air ? AIR_HP_K : 1) * (d.boss ? BAL.bossHpK : 1) * heavy;   // 空中单位可用火力少，血量坡度减半；BOSS 单独系数，避免 10/20/30 波断层
   const hp = Math.round(d.hp * scale);
   const e = {
@@ -4645,7 +4647,8 @@ function showOverlay(kind) {
         + (locked ? '🔒 ' : '') + MAPS[k].name
         + '<i>' + (locked ? ('需 ' + MAP_UNLOCK[k] + ' 星解锁') : (MAPS[k].tag + (st ? (' · ★' + st) : ''))) + '</i></button>';
     }).join('');
-    const diffBtns = Object.keys(DIFFS).map(k => {
+    const diffKeys = (SEL.mode === 'challenge') ? ['hard'] : Object.keys(DIFFS);   // 原版模式只有一个难度：困难
+    const diffBtns = diffKeys.map(k => {
       const d = DIFFS[k];
       const allK = (BAL.hpAll && BAL.hpAll[k] != null) ? BAL.hpAll[k] : 1;
       const hpEff = d.hp * allK;                       // 含全局加厚系数，显示的就是实际倍率
@@ -4668,7 +4671,7 @@ function showOverlay(kind) {
         '<div class="pickrow"><span>模式</span>' + modeBtns + '</div>' +
         '<div class="pickrow"><span>挑战</span>' + mutBtns + '</div>' +
       '</div>' +
-      (SEL.mode === 'challenge' ? '<p style="color:#e6b45a;font-size:12px;margin:6px 0 0">挑战 · 原版（100 波）：只有 6 座塔，按原版定价——加特林 $5 / 黏液 $10 / 导弹 $20 / 火焰 $50 / 电磁 $70 / 迫击炮 $120；射程约 2 格，最高 3 级。敌人血厚、单兵血量 20 波后缓爬，只有把路绕长磨血才通得过。建议配「困难」。</p>' : '') +
+      (SEL.mode === 'challenge' ? '<p style="color:#e6b45a;font-size:12px;margin:6px 0 0">挑战 · 原版：难度固定为困难，100 波。6 座塔按原版定价（$5 / $10 / $20 / $50 / $70 / $120）、射程约 2 格、最高 3 级；坦克 / 机甲 / BOSS 血量翻倍，只有把路绕长磨血才通得过。</p>' : '') +
       '<p style="color:#8b95a3;font-size:12px;margin:6px 0 0">' + curMap.desc + saveInfo + '</p>' +
       '<div class="go">' +
         (hasSave ? '<button class="big" id="ovGo">继续第 ' + saved.wave + ' 波</button>' : '') +
@@ -4688,7 +4691,7 @@ function showOverlay(kind) {
           SEL.map = k;
         }
         if (act === 'diff') SEL.diff = k;
-        if (act === 'mode') SEL.mode = k;
+        if (act === 'mode') { SEL.mode = k; if (k === 'challenge') SEL.diff = 'hard'; }
         if (act === 'mut') SEL.mut = k;
         saveSel();
         newGame(SEL.map, SEL.diff, SEL.mode);
