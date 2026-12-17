@@ -339,7 +339,14 @@ function renderCfg(c) {
 
 async function loadCfg() {
   const r = await api('/api/admin/config');
-  if (!r.ok) { if (r.error === '登录已过期') { token = ''; showPanel(false); } return; }
+  if (!r.ok) {
+    if (r.error === '登录已过期') { token = ''; showPanel(false); return; }
+    const why = (r.error === 'not found')
+      ? '后端还是旧版：<code>server/server.js</code> 没换成新版，或换完没重启（<code>systemctl restart fr-game</code>）'
+      : esc(r.error || '未知错误');
+    $('cfgBody').innerHTML = '<p style="color:#ff9b8a;font-size:12.5px;margin:8px 0">参数读取失败 —— ' + why + '</p>';
+    return;
+  }
   cfgDef = r.def;
   renderCfg(r);
 }
