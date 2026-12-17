@@ -364,6 +364,7 @@
     background:linear-gradient(180deg,#5a3a1e,#3a2716);color:#ffd0a0;}
   .pbtn.on i{color:#e8b98a;}
   .pbtn.wide{min-width:150px;}
+  .pbtn.full{flex:1 1 100%;min-width:0;}
   .pbtn i+i{margin-top:2px;opacity:.85;}
   .achlist{list-style:none;margin:10px 0 0;padding:0;display:grid;grid-template-columns:1fr 1fr;gap:6px;
     max-height:min(58vh,420px);overflow-y:auto;}
@@ -454,6 +455,7 @@
     .pbtn{min-width:0;flex:1 1 calc(50% - 26px);padding:6px 7px;font-size:11.5px;line-height:1.35;}
     .pbtn i{font-size:9.5px;}
     .pbtn.wide{min-width:0;flex:1 1 calc(50% - 26px);}
+    .pbtn.full{flex:1 1 100%;}
     .achlist{grid-template-columns:1fr;}
     #tut .bubble{width:min(78vw,268px);}
     /* 竖屏：整张地图必须看得全，靠「按住拖动微调」来提升点选精度 */
@@ -4648,14 +4650,26 @@ function showOverlay(kind) {
         + '<i>' + (locked ? ('需 ' + MAP_UNLOCK[k] + ' 星解锁') : (MAPS[k].tag + (st ? (' · ★' + st) : ''))) + '</i></button>';
     }).join('');
     const diffKeys = (SEL.mode === 'challenge') ? ['hard'] : Object.keys(DIFFS);   // 原版模式只有一个难度：困难
+    const chalPick = (SEL.mode === 'challenge');
     const diffBtns = diffKeys.map(k => {
       const d = DIFFS[k];
-      const allK = (BAL.hpAll && BAL.hpAll[k] != null) ? BAL.hpAll[k] : 1;
-      const hpEff = d.hp * allK;                       // 含全局加厚系数，显示的就是实际倍率
-      const hpTxt = Math.abs(hpEff - 1) < 0.005 ? '标准血量' : ('怪血 ×' + hpEff.toFixed(2));
-      const cntTxt = d.cnt === 1 ? '标准数量' : ('数量 ×' + d.cnt.toFixed(2).replace(/0$/, ''));
-      return '<button class="pbtn wide' + (SEL.diff === k ? ' on' : '') + '" data-act="diff" data-k="' + k + '">'
-        + d.name + '<i>❤ ' + d.lives + ' · 初始 $' + d.money + '</i><i>' + hpTxt + ' · ' + cntTxt + '</i></button>';
+      let name, lives, money, hpTxt, cntTxt;
+      if (chalPick) {
+        // 原版模式的三个数都是 CHAL 定的，不能拿普通档的 $45 / 12 血 / ×1.81 往上贴
+        name = '困难（原版固定）';
+        lives = CHAL.lives; money = CHAL.money;
+        hpTxt = '怪血 ×' + (d.hp * CHAL.hpK).toFixed(2) + ' 起 · 随波次持续加厚';
+        cntTxt = '数量 ×' + CHAL.cntK + ' · 满级 ' + CHAL.maxLvl;
+      } else {
+        const allK = (BAL.hpAll && BAL.hpAll[k] != null) ? BAL.hpAll[k] : 1;
+        const hpEff = d.hp * allK;                     // 含全局加厚系数，显示的就是实际倍率
+        name = d.name; lives = d.lives; money = d.money;
+        hpTxt = Math.abs(hpEff - 1) < 0.005 ? '标准血量' : ('怪血 ×' + hpEff.toFixed(2));
+        cntTxt = d.cnt === 1 ? '标准数量' : ('数量 ×' + d.cnt.toFixed(2).replace(/0$/, ''));
+      }
+      const wide = diffKeys.length === 1 ? ' full' : '';
+      return '<button class="pbtn wide' + wide + (SEL.diff === k ? ' on' : '') + '" data-act="diff" data-k="' + k + '">'
+        + name + '<i>❤ ' + lives + ' · 初始 $' + money + '</i><i>' + hpTxt + ' · ' + cntTxt + '</i></button>';
     }).join('');
     const modeBtns = Object.keys(MODES).map(k => '<button class="pbtn' + (SEL.mode === k ? ' on' : '') + '" data-act="mode" data-k="' + k + '">'
       + MODES[k].name + '<i>' + MODES[k].desc + '</i></button>').join('');
