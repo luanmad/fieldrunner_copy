@@ -1088,7 +1088,7 @@ function newGame(mapKey, diffKey, modeKey) {
     spawnQueue: [], spawnTimer: 0,
     placing: null, selected: null,
     paused: false, speed: 1, over: false, started: false,
-    showGrid: true, sound: true, time: 0, playT: 0, flash: 0, shake: 0, hurt: 0, hitstop: 0, banner: null,
+    showGrid: true, sound: true, time: 0, playT: 0, flash: 0, shake: 0, hurt: 0, hitstop: 0, slowMo: 0, timeScale: 1, banner: null,
     skillCd: { air: 0, freeze: 0 }, aim: null
   };
   G.mut = SEL.mut; G.timeLeft = null; G.escort = null;
@@ -1146,7 +1146,7 @@ function loadData(data) {
     spawnQueue: [], spawnTimer: 0,
     placing: null, selected: null,
     paused: false, speed: 1, over: false, started: true,
-    showGrid: keepGrid, sound: keepSound, time: 0, flash: 0, shake: 0, hurt: 0, hitstop: 0, banner: null
+    showGrid: keepGrid, sound: keepSound, time: 0, flash: 0, shake: 0, hurt: 0, hitstop: 0, slowMo: 0, timeScale: 1, banner: null
   };
   PRICE_WAVE = Math.max(1, G.wave | 0);                    // 读档后塔价按存档波次算
   G.playT = data.playT || 0;
@@ -1858,11 +1858,17 @@ function killEnemy(e) {
     G.fx.push({ type: 'ring', x: e.x, y: e.y, r: e.def.r * 1.6, life: 0.35, max: 0.35, color: '#ffe2b0' });
     G.shake = Math.max(G.shake, 0.28);
     G.hitstop = Math.max(G.hitstop, .05);          // 重装单位被击毁：短促一顿
+  } else {
+    // 轻步兵也给一圈小冲击环：不然只有大怪“爆”，画面节奏是断的
+    G.fx.push({ type: 'ring', x: e.x, y: e.y + 2, r: Math.max(9, e.def.r * 1.05),
+      life: .2, max: .2, color: '#ffd9a8' });
   }
   G.floats.push({ x: e.x, y: e.y - 12, text: '+$' + gain, color: '#9fe870', life: 0.9, max: 0.9 });
   if (e.boss) {
     unlockAch('boss_kill');
     G.shake = Math.max(G.shake, 0.6);
+    G.slowMo = 0.3;            // 0.3s 慢动作（0.35×），配合下面的定格与爆炸做“大场面”
+    G.hitstop = Math.max(G.hitstop, .05);
     G.banner = { text: '堡垒已摧毁 · +$' + e.def.reward, life: 1.8, max: 1.8, color: '#ffd166' };
     explosion(e.x, e.y, 62);
     sfx('boom');
@@ -4062,12 +4068,18 @@ function loop(now) {
   let steps = (!G.started || G.paused || G.over || ovShown) ? 0 : G.speed;
   // 命中定格：重击瞬间冻结逻辑 40~120ms，画面照常绘制 —— 打击感有一半来自这一“顿”
   if (G.hitstop > 0) { G.hitstop = Math.max(0, G.hitstop - raw); steps = 0; }
-  for (let i = 0; i < steps; i++) step(raw);
+  // 慢动作（BOSS 倒下）：逻辑与特效一起放慢，UI 与音乐不受影响；进出都用 80ms 平滑过渡
+  if (G.slowMo > 0) G.slowMo = Math.max(0, G.slowMo - raw);
+  const tsTarget = G.slowMo > 0 ? 0.35 : 1;
+  G.timeScale += (tsTarget - G.timeScale) * Math.min(1, raw * 12);
+  if (Math.abs(tsTarget - G.timeScale) < 0.004) G.timeScale = tsTarget;
+  const sdt = raw * G.timeScale;
+  for (let i = 0; i < steps; i++) step(sdt);
   if (G.flash > 0) G.flash -= raw;
   if (G.hurt > 0) G.hurt = Math.max(0, G.hurt - raw * 1.4);
   if (G.banner) { G.banner.life -= raw; if (G.banner.life <= 0) G.banner = null; }
   if (G.shake > 0) G.shake = Math.max(0, G.shake - raw * 2);
-  updateFx(raw);
+  updateFx(sdt);
   if (G.fx.length > 240) G.fx.splice(0, G.fx.length - 240);
   if (G.floats.length > 120) G.floats.splice(0, G.floats.length - 120);
   if (G.shots.length > 400) G.shots.splice(0, G.shots.length - 400);
