@@ -1088,7 +1088,7 @@ function newGame(mapKey, diffKey, modeKey) {
     spawnQueue: [], spawnTimer: 0,
     placing: null, selected: null,
     paused: false, speed: 1, over: false, started: false,
-    showGrid: true, sound: true, time: 0, playT: 0, flash: 0, shake: 0, hurt: 0, banner: null,
+    showGrid: true, sound: true, time: 0, playT: 0, flash: 0, shake: 0, hurt: 0, hitstop: 0, banner: null,
     skillCd: { air: 0, freeze: 0 }, aim: null
   };
   G.mut = SEL.mut; G.timeLeft = null; G.escort = null;
@@ -1146,7 +1146,7 @@ function loadData(data) {
     spawnQueue: [], spawnTimer: 0,
     placing: null, selected: null,
     paused: false, speed: 1, over: false, started: true,
-    showGrid: keepGrid, sound: keepSound, time: 0, flash: 0, shake: 0, hurt: 0, banner: null
+    showGrid: keepGrid, sound: keepSound, time: 0, flash: 0, shake: 0, hurt: 0, hitstop: 0, banner: null
   };
   PRICE_WAVE = Math.max(1, G.wave | 0);                    // 读档后塔价按存档波次算
   G.playT = data.playT || 0;
@@ -1836,7 +1836,7 @@ function leak(e) {
   e.dead = true;
   if (G.stat) G.stat.leaks++;
   G.lives -= e.def.dmgGate;
-  G.shake = 0.55; G.hurt = 0.55; G.flash = 0.16;
+  G.shake = 0.55; G.hurt = 0.55; G.flash = 0.16; G.hitstop = Math.max(G.hitstop, .07);
   sfx('leak');
   if (G.lives <= 0) { G.lives = 0; G.over = true; clearSave(); tel('game-end', '失守 · 第 ' + G.wave + ' 波 · 分数 ' + Math.round(G.score)); showOverlay('lose'); sfx('lose'); }
   rebuildHud();
@@ -1852,10 +1852,12 @@ function killEnemy(e) {
   debris(e.x, e.y, e.def.color, e.air ? 4 : 6);
   if (e.def.boss) {
     G.shake = Math.max(G.shake, 0.5);
+    G.hitstop = Math.max(G.hitstop, .11);          // BOSS 倒下：最长一记定格
     sfx('bossDie');
   } else if (e.def.r > 11) {
     G.fx.push({ type: 'ring', x: e.x, y: e.y, r: e.def.r * 1.6, life: 0.35, max: 0.35, color: '#ffe2b0' });
     G.shake = Math.max(G.shake, 0.28);
+    G.hitstop = Math.max(G.hitstop, .05);          // 重装单位被击毁：短促一顿
   }
   G.floats.push({ x: e.x, y: e.y - 12, text: '+$' + gain, color: '#9fe870', life: 0.9, max: 0.9 });
   if (e.boss) {
@@ -1974,7 +1976,7 @@ function updateEscort(dt) {
   }
   if (es.hp <= 0) {
     G.escort = null;
-    G.lives -= 3; G.shake = .55; G.flash = .16; G.hurt = .5;
+    G.lives -= 3; G.shake = .55; G.flash = .16; G.hurt = .5; G.hitstop = Math.max(G.hitstop, .09);
     explosion(es.x, es.y, 52); sfx('boom');
     G.banner = { text: '补给车被摧毁 · ❤ -3', life: 1.9, max: 1.9, color: '#ff7a5a' };
     if (G.lives <= 0) { G.lives = 0; G.over = true; clearSave(); tel('game-end', '失守 · 第 ' + G.wave + ' 波 · 分数 ' + Math.round(G.score)); showOverlay('lose'); sfx('lose'); }
@@ -2001,7 +2003,7 @@ function drawEscort() {
   const es = G.escort;
   if (!es) return;
   const z = sprSize('jeep', 0.92);
-  shadowBlob(ctx, es.x + 3, es.y + 12, z.w * .34, 8, .32);
+  shadowCast(ctx, es.x, es.y + 12, z.w * .40, 8, .34);
   const ef = Math.cos(es.ang || 0) >= 0;
   drawSpriteFoot('jeep', es.x, es.y + 6, 0.92, { flip: ef });
   if (es.hit > 0) {
@@ -2021,6 +2023,7 @@ function updateTowers(dt) {
   for (const t of G.towers) {
     const def = tdef(t);
     t.cd -= dt;
+    if (t.recoil > 0) t.recoil = Math.max(0, t.recoil - dt * 7);   // 后坐：约 140ms 回位
     if (t.pop > 0) t.pop = Math.max(0, t.pop - dt * 3.2);
     if (t.disabled > 0) { t.disabled -= dt; continue; }
     if (t.flash > 0) t.flash -= dt;
@@ -2032,7 +2035,7 @@ function updateTowers(dt) {
           targets.sort((a, b) => progress(b) - progress(a));
           const target = targets[0];
           t.angle = Math.atan2(target.y - t.y, target.x - t.x);
-          t.cd = def.cd; t.flash = 0.18; t.hits++;
+          t.cd = def.cd; t.flash = 0.18; t.hits++; t.recoil = 1;
           // 喷一团黏液飞过去：命中那一只才减速，地面不留痕迹
           const dd = Math.hypot(target.x - t.x, target.y - t.y);
           G.gooBlobs.push({
@@ -2060,7 +2063,7 @@ function updateTowers(dt) {
       if (fresh.length) target = fresh[0];
     }
     t.angle = Math.atan2(target.y - t.y, target.x - t.x);
-    t.cd = def.cd; t.flash = 0.16; t.hits++;
+    t.cd = def.cd; t.flash = 0.16; t.hits++; t.recoil = 1;
     SRC = t.key;
     // 对空倍率：同一种塔打地面是全额，打空中按各自的系数折算
     const amm = (e) => (e.air ? (def.airMul == null ? 1 : def.airMul) : 1);
@@ -2075,6 +2078,12 @@ function updateTowers(dt) {
           text: missed ? '打空' : '闪避', color: '#ffe28a', life: .55, max: .55 });
       } else hit(e => e === target, atkDmg(def, t) * amm(target), target);
       sfx('shot');
+      {
+        // 曳光：子弹是瞬时命中，补一条 70ms 的弹道亮痕，才看得出“从哪打到哪”
+        const mk = muzzlePoint(t, def);
+        G.fx.push({ type: 'tracer', x1: mk.x, y1: mk.y, x2: target.x, y2: target.y - 4,
+          life: .07, max: .07, color: '#ffe3a6' });
+      }
       G.fx.push({ type: 'flash', x: t.x + Math.cos(t.angle) * 20, y: t.y + Math.sin(t.angle) * 20, life: 0.12, max: 0.12, color: '#ffe9a8' });
     } else if (def.kind === 'chain') {
       const chainList = target.air ? [target]                      // 电弧传不到高空，打空只剩单体
@@ -2348,6 +2357,18 @@ const groundCanvas = document.createElement('canvas');
 groundCanvas.width = W * DPR; groundCanvas.height = H * DPR;
 const roadCanvas = document.createElement('canvas');
 roadCanvas.width = W * DPR; roadCanvas.height = H * DPR;
+/* 塔影层：所有炮塔的投影预渲染成一张图，只在塔位/等级变化时重绘（每帧只 blit 一次） */
+const shadowCanvas = document.createElement('canvas');
+shadowCanvas.width = W * DPR; shadowCanvas.height = H * DPR;
+function paintTowerShadows() {
+  const g = shadowCanvas.getContext('2d');
+  g.setTransform(DPR, 0, 0, DPR, 0, 0);
+  g.clearRect(0, 0, W, H);
+  for (const t of G.towers) {
+    const s = 1 + (Math.min(3, t.level) - 1) * 0.05;
+    shadowCast(g, t.x + 1, t.y + 14 * s, 30 * s, 11 * s, .40);
+  }
+}
 let roadSig = '';
 /* 塔位变化检测：逐格比对上一次的坐标，全程零字符串分配（原来每帧 map+join 一次） */
 const TOWER_SIG = new Int16Array(4096);
@@ -2358,13 +2379,14 @@ function towersMoved() {
   if (!dirty) {
     for (let i = 0; i < n; i++) {
       const t = G.towers[i];
-      if (TOWER_SIG[i * 2] !== t.c || TOWER_SIG[i * 2 + 1] !== t.r) { dirty = true; break; }
+      if (TOWER_SIG[i * 3] !== t.c || TOWER_SIG[i * 3 + 1] !== t.r || TOWER_SIG[i * 3 + 2] !== t.level) { dirty = true; break; }
     }
   }
   if (dirty) {
     TOWER_SIG_N = n;
-    for (let i = 0; i < n && i * 2 + 1 < TOWER_SIG.length; i++) {
-      TOWER_SIG[i * 2] = G.towers[i].c; TOWER_SIG[i * 2 + 1] = G.towers[i].r;
+    for (let i = 0; i < n && i * 3 + 2 < TOWER_SIG.length; i++) {
+      const t = G.towers[i];
+      TOWER_SIG[i * 3] = t.c; TOWER_SIG[i * 3 + 1] = t.r; TOWER_SIG[i * 3 + 2] = t.level;
     }
   }
   return dirty;
@@ -2399,6 +2421,83 @@ function shadowBlob(g, x, y, rx, ry, a) {
   g.globalAlpha = a;
   g.drawImage(SHADOW_SPR, x - rx, y - ry, rx * 2, ry * 2);
   g.restore();
+}
+
+/* ---------- 方向性投影（v1.0.40）----------
+   太阳固定在左上 → 所有投影统一往右下偏、沿光线方向拉长，并在落脚处压一道接触暗边。
+   之前是“正下方居中模糊团”，全场景没有统一光源，看起来像纸片贴在草地上。
+   做法：一次性烘焙一张「椭圆投影 + 接触暗边」贴图，运行时只 drawImage 缩放（零滤镜、零渐变）。 */
+let SHADOW_DIR_SPR = null;
+const SHADOW_DIR_RX = 40;                       // 贴图里投影的半长轴（设计值，按实际显示尺寸烘焙，避免大图缩放的过滤开销）
+const SHADOW_DIR_CX = 48, SHADOW_DIR_CY = 32;   // 贴图内锚点 = 物体落脚点
+function shadowDirSpr() {
+  if (SHADOW_DIR_SPR) return SHADOW_DIR_SPR;
+  const S = 136, H = 68;
+  const cv = document.createElement('canvas');
+  cv.width = S; cv.height = H;
+  const g2 = cv.getContext('2d');
+  // 1) 主体投影：压在右下、长轴沿光线方向（约 -17°），冷色（偏蓝绿）比纯黑更像环境光下的影子
+  g2.save();
+  g2.translate(SHADOW_DIR_CX + 26, SHADOW_DIR_CY + 11);
+  g2.rotate(-0.32); g2.scale(1, 12.5 / SHADOW_DIR_RX);
+  const gr = g2.createRadialGradient(0, 0, 0, 0, 0, SHADOW_DIR_RX);
+  gr.addColorStop(0, 'rgba(10,26,26,.92)');
+  gr.addColorStop(.38, 'rgba(10,26,26,.70)');
+  gr.addColorStop(.64, 'rgba(10,26,26,.38)');
+  gr.addColorStop(.84, 'rgba(10,26,26,.11)');
+  gr.addColorStop(1, 'rgba(10,26,26,0)');
+  g2.fillStyle = gr;
+  g2.beginPath(); g2.arc(0, 0, SHADOW_DIR_RX, 0, 6.283); g2.fill();
+  g2.restore();
+  // 2) 接触暗边：紧贴落脚点的一小片硬阴影（AO 的廉价近似），让物体真正“压”在地面上
+  g2.save();
+  g2.translate(SHADOW_DIR_CX, SHADOW_DIR_CY - .5); g2.scale(1, .52);
+  const gr2 = g2.createRadialGradient(0, 0, 0, 0, 0, 17);
+  gr2.addColorStop(0, 'rgba(6,14,10,.88)');
+  gr2.addColorStop(.58, 'rgba(6,14,10,.46)');
+  gr2.addColorStop(1, 'rgba(6,14,10,0)');
+  g2.fillStyle = gr2;
+  g2.beginPath(); g2.arc(0, 0, 17, 0, 6.283); g2.fill();
+  g2.restore();
+  SHADOW_DIR_SPR = cv;
+  return cv;
+}
+/* x,y = 物体落脚点；rx,ry ≈ 原阴影半宽/半高；a ≈ 0.25~0.45 */
+function shadowCast(g, x, y, rx, ry, a) {
+  if (!(rx > 0) || !(ry > 0)) return;
+  const s = shadowDirSpr();
+  const k = rx / SHADOW_DIR_RX;
+  g.save();
+  g.globalAlpha = Math.min(.95, a * 1.25);
+  g.drawImage(s, x - SHADOW_DIR_CX * k, y - SHADOW_DIR_CY * k, s.width * k, s.height * k);
+  g.restore();
+}
+
+/* 受击暗角贴图：边缘一圈红、中心完全透明，按画布尺寸缓存（窗口变化自动重建） */
+let HURT_SPR = null, HURT_KEY = '';
+function hurtVignetteSpr() {
+  const key = (W | 0) + 'x' + (H | 0);
+  if (HURT_SPR && HURT_KEY === key) return HURT_SPR;
+  const cw = Math.max(2, Math.round(W)), ch = Math.max(2, Math.round(H));
+  const cv = document.createElement('canvas');
+  cv.width = cw; cv.height = ch;
+  const g = cv.getContext('2d');
+  const cx = cw / 2, cy = ch / 2, R = Math.hypot(cx, cy);
+  const gr = g.createRadialGradient(cx, cy, R * .40, cx, cy, R * .99);
+  gr.addColorStop(0, 'rgba(255,46,32,0)');
+  gr.addColorStop(.50, 'rgba(255,46,32,.16)');
+  gr.addColorStop(.78, 'rgba(248,36,22,.52)');
+  gr.addColorStop(1, 'rgba(176,16,10,.88)');
+  g.fillStyle = gr; g.fillRect(0, 0, cw, ch);
+  // 顶部/底部各补一道重压，四面都“收边”，比纯径向更像镜头暗角
+  const gt = g.createLinearGradient(0, 0, 0, ch * .22);
+  gt.addColorStop(0, 'rgba(150,12,8,.35)'); gt.addColorStop(1, 'rgba(150,12,8,0)');
+  g.fillStyle = gt; g.fillRect(0, 0, cw, ch * .22);
+  const gb = g.createLinearGradient(0, ch, 0, ch * .80);
+  gb.addColorStop(0, 'rgba(150,12,8,.30)'); gb.addColorStop(1, 'rgba(150,12,8,0)');
+  g.fillStyle = gb; g.fillRect(0, ch * .80, cw, ch * .20);
+  HURT_SPR = cv; HURT_KEY = key;
+  return cv;
 }
 function glowSpot(g, x, y, r, rgb, a) {
   const grd = g.createRadialGradient(x, y, 0, x, y, r);
@@ -2920,10 +3019,20 @@ function towerSprite(def, level) {
   return spr;
 }
 
+/* 后坐幅度：越重的炮越大，轻武器几乎只抖一下 */
+function recoilPx(def) {
+  const k = def && def.kind;
+  if (k === 'mortar') return 3.6;
+  if (k === 'projectile') return 3.0;
+  if (k === 'bullet') return 2.2;
+  if (k === 'laser' || k === 'chain') return 1.2;
+  return 1.6;
+}
+
 function drawTower(t) {
   const s = 1 + (Math.min(3, t.level) - 1) * 0.05;
   const pop = t.pop > 0 ? 1 + t.pop * 0.22 : 1;      // 刚升级时的弹一下
-  shadowBlob(ctx, t.x + 3, t.y + 16, 22 * s, 10 * s, .42);
+  // 投影已在 shadowCanvas 里预渲染（见 paintTowerShadows），这里不再逐座绘制
   towerLevelRing(t, 26 * s);
   if (t.level >= 4) drawL4Aura(t);
   const def = tdef(t);
@@ -2933,6 +3042,7 @@ function drawTower(t) {
     ctx.save();
     ctx.translate(t.x, t.y);
     ctx.rotate(towerRot(t));
+    if (t.recoil > 0) ctx.translate(recoilPx(def) * t.recoil, 0);   // 局部 +x = 炮口反方向
     ctx.scale(k, k);
     if (sprReady(def.sprTower)) {
       const spr = towerSprite(def, t.level);      // 滤镜/阴影/等级圈都烘焙在图里
@@ -2953,7 +3063,8 @@ function drawTower(t) {
       }
     }
   } else {
-    drawTowerShape(ctx, t.key, t.x, t.y, t.angle, t.level, t.flash,
+    const rk = t.recoil > 0 ? recoilPx(def) * t.recoil : 0;
+    drawTowerShape(ctx, t.key, t.x - Math.cos(t.angle) * rk, t.y - Math.sin(t.angle) * rk, t.angle, t.level, t.flash,
       1.1 * (1 + (Math.min(3, t.level) - 1) * 0.04) * (t.level >= 4 ? 1.06 : 1) * pop);
   }
   if (t.disabled > 0) {
@@ -3108,7 +3219,7 @@ function drawSpriteEnemy(e, ang) {
   const sus = (tracked && e.moving) ? Math.sin(t * 10 + e.wob) * (d.boss ? 1.1 : 1.5) : 0;
   const jit = (tracked && e.moving) ? Math.sin(t * 26 + e.wob * 2) * (d.boss ? 0.7 : 0.9) : 0;
 
-  if (e.boss) shadowBlob(ctx, e.x + 5, foot - 2, z.w * 0.44, z.h * 0.13, 0.3);
+  if (e.boss) shadowCast(ctx, e.x, foot - 2, z.w * 0.50, z.h * 0.14, 0.32);
   const needRot = vertical && !d.up && d.veh && !e.air;
   if (needRot) {
     // 侧身贴图：整辆按行进方向转，避免上下走时车头朝向不对
@@ -3161,7 +3272,7 @@ function drawSoldier(e) {
   const d = e.def, x = e.x, y = e.y, t = G.time;
   const r = d.r, armor = e.type === 'trooper';
   const hurt = e.hit > 0;
-  shadowBlob(ctx, x + 4, y + d.r * .55, d.r * 1.15, d.r * .5, .34);
+  shadowCast(ctx, x, y + d.r * .55, d.r * 1.5, d.r * .52, .42);
   const i1 = Math.min(e.pi, e.path.length - 1), a = e.path[Math.max(0, i1 - 1)], b = e.path[i1];
   const face = b.x >= a.x ? 1 : -1;
   const walk = Math.sin(t * 12 + e.wob);
@@ -3231,8 +3342,8 @@ function drawEnemyBody(e) {
   const x = e.x, y = e.y;
 
   // 影子
-  if (e.air) shadowBlob(ctx, x + 14, y + 40, d.r * 1.25, 10, .20);
-  else shadowBlob(ctx, x + 4, y + d.r * .55, d.r * 1.15, d.r * .5, .34);
+  if (e.air) shadowCast(ctx, x, y + 40, d.r * 1.55, 11, .18);
+  else shadowCast(ctx, x, y + d.r * .55, d.r * 1.5, d.r * .52, .42);
 
   // 减速：脚边沾着的黏液，不画大圈
   if (e.slowT > 0 && !e.air) {
@@ -3565,6 +3676,24 @@ function drawFx() {
       ctx.fillStyle = grd;
       ctx.beginPath(); ctx.arc(f.x, f.y, rad, 0, 6.283); ctx.fill();
       ctx.restore();
+    } else if (f.type === 'tracer') {
+      // 曳光弹道：外层柔光 + 亮芯 + 弹头亮点，70ms 内由亮到散
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.lineCap = 'round';
+      ctx.globalAlpha = a * .20;
+      ctx.strokeStyle = 'rgba(255,190,110,1)'; ctx.lineWidth = 3 + 6 * a;
+      ctx.beginPath(); ctx.moveTo(f.x1, f.y1); ctx.lineTo(f.x2, f.y2); ctx.stroke();
+      ctx.globalAlpha = a * .34;
+      ctx.strokeStyle = f.color; ctx.lineWidth = 1.6 + 3.2 * a;
+      ctx.beginPath(); ctx.moveTo(f.x1, f.y1); ctx.lineTo(f.x2, f.y2); ctx.stroke();
+      ctx.globalAlpha = a * .95;
+      ctx.strokeStyle = '#fff8e0'; ctx.lineWidth = 1.6;
+      ctx.beginPath(); ctx.moveTo(f.x1, f.y1); ctx.lineTo(f.x2, f.y2); ctx.stroke();
+      ctx.globalAlpha = a;
+      ctx.fillStyle = '#fff6d8';
+      ctx.beginPath(); ctx.arc(f.x2, f.y2, 2 + a * 1.8, 0, 6.283); ctx.fill();
+      ctx.restore();
     } else if (f.type === 'flash') {
       glowSpot(ctx, f.x, f.y, f.size || 20, '255,220,150', a);
     } else if (f.type === 'bolt') {
@@ -3678,6 +3807,13 @@ function drawGates() {
   ctx.save();
   const hp = G.lives / START_LIVES;
   ctx.fillStyle = 'rgba(0,0,0,.35)'; ctx.fillRect(W - 9, by + 7, 9, TILE - 14);
+  if (G.hurt > 0) {   // 基地被啃：门口横条闪红，和屏幕暗角同一拍
+    ctx.save();
+    ctx.globalAlpha = Math.min(.6, G.hurt * 1.25);
+    ctx.fillStyle = '#ff3a26';
+    ctx.fillRect(W - 12, by + 4, 12, TILE - 8);
+    ctx.restore();
+  }
   const bg2 = ctx.createLinearGradient(W, 0, W - 34, 0);
   bg2.addColorStop(0, hp > .5 ? 'rgba(78,140,48,.85)' : 'rgba(150,50,30,.85)');
   bg2.addColorStop(1, 'rgba(78,110,40,0)');
@@ -3842,8 +3978,9 @@ function draw() {
   ctx.drawImage(groundCanvas, 0, 0, W, H);
   ctx.drawImage(obstacleCanvas, 0, 0, W, H);
 
-  if (towersMoved()) paintRoad();
+  if (towersMoved()) { paintRoad(); paintTowerShadows(); }
   ctx.drawImage(roadCanvas, 0, 0, W, H);
+  ctx.drawImage(shadowCanvas, 0, 0, W, H);
 
   if (G.showGrid) {
     ctx.strokeStyle = 'rgba(232,255,200,.11)'; ctx.lineWidth = 1;
@@ -3902,11 +4039,15 @@ function draw() {
     ctx.fillRect(0, 0, W, H); ctx.restore();
   }
   if (G.hurt > 0) {
-    const a = Math.min(.6, G.hurt);
-    const g3 = ctx.createRadialGradient(W / 2, H / 2, H * .3, W / 2, H / 2, H * .85);
-    g3.addColorStop(0, 'rgba(255,40,30,0)');
-    g3.addColorStop(1, 'rgba(255,40,30,' + a + ')');
-    ctx.fillStyle = g3; ctx.fillRect(0, 0, W, H);
+    // 受击暗角（v1.0.40）：预烘焙一张边缘泛红贴图，胸口式双拍脉冲，不再每帧新建渐变
+    const beat = Math.max(Math.sin(G.time * 21), Math.sin(G.time * 8.5 + 1.1) * .75);
+    const a = Math.min(.9, G.hurt * (.9 + .4 * beat));
+    if (a > .012) {
+      ctx.save();
+      ctx.globalAlpha = a;
+      ctx.drawImage(hurtVignetteSpr(), 0, 0, W, H);
+      ctx.restore();
+    }
   }
 }
 
@@ -3918,7 +4059,9 @@ function loop(now) {
   const raw = Math.min(0.05, (now - last) / 1000);
   last = now;
   const ovShown = !!(overlay && overlay.style.display !== 'none');
-  const steps = (!G.started || G.paused || G.over || ovShown) ? 0 : G.speed;
+  let steps = (!G.started || G.paused || G.over || ovShown) ? 0 : G.speed;
+  // 命中定格：重击瞬间冻结逻辑 40~120ms，画面照常绘制 —— 打击感有一半来自这一“顿”
+  if (G.hitstop > 0) { G.hitstop = Math.max(0, G.hitstop - raw); steps = 0; }
   for (let i = 0; i < steps; i++) step(raw);
   if (G.flash > 0) G.flash -= raw;
   if (G.hurt > 0) G.hurt = Math.max(0, G.hurt - raw * 1.4);
@@ -5733,6 +5876,7 @@ function showOverlay(kind) {
       '<div class="setrow"><span>音乐</span><input id="cMusic" type="range" min="0" max="100" value="' + Math.round(CFG.music * 100) + '"><em id="cMusicV">' + Math.round(CFG.music * 100) + '</em></div>' +
       '<div class="setrow"><span>音效</span><input id="cSfx" type="range" min="0" max="100" value="' + Math.round(CFG.sfx * 100) + '"><em id="cSfxV">' + Math.round(CFG.sfx * 100) + '</em></div>' +
       '<div class="setrow"><span>粒子</span><button class="switch ' + (CFG.particles ? 'on' : '') + '" id="cPar">' + (CFG.particles ? '开' : '关') + '</button><em style="width:auto">爆炸与火花特效</em></div>' +
+      '<div class="setrow"><span>音色</span><button class="switch ' + (CFG.smp !== 0 ? 'on' : '') + '" id="cSmp">' + (CFG.smp !== 0 ? '采样' : '合成') + '</button><em style="width:auto">枪炮用录音样本（更真实）；关掉回合成音</em></div>' +
       '<div class="setrow"><span>屏幕</span><button class="switch" id="cFs">全屏横屏</button><button class="switch" id="cFsExit">退出全屏</button><em style="width:auto">iPhone 点「分享 → 添加到主屏幕」，从图标打开即全屏</em></div>' +
       '<div class="setrow"><span>账号</span><button class="switch" id="cAcct">' + (acctOn() ? '个人设置' : '登录 / 注册') + '</button><em style="width:auto">' + (acctOn() ? hallEsc(acctNick()) + ' · 改密码、资料、存档同步' : '登录后云端存档、成绩自动上榜') + '</em></div>' +
       '<div class="setrow" style="margin-top:18px;align-items:center"><span>在线服务</span><em id="cSrv" style="width:auto;color:#8b95a3">检测中…</em><button class="switch" id="cSrvCheck">重试</button></div>' +
@@ -5741,6 +5885,12 @@ function showOverlay(kind) {
     const cm = document.getElementById('cMusic'), cs = document.getElementById('cSfx');
     cm.oninput = () => { CFG.music = +cm.value / 100; document.getElementById('cMusicV').textContent = cm.value; saveCfg(); musicSetVolume(); };
     cs.oninput = () => { CFG.sfx = +cs.value / 100; document.getElementById('cSfxV').textContent = cs.value; saveCfg(); applyCfg(); };
+    document.getElementById('cSmp').onclick = (e) => {
+      CFG.smp = CFG.smp !== 0 ? 0 : 1; saveCfg();
+      e.target.classList.toggle('on', CFG.smp !== 0);
+      e.target.textContent = CFG.smp !== 0 ? '采样' : '合成';
+      sfx('click');
+    };
     document.getElementById('cPar').onclick = (e) => {
       CFG.particles = !CFG.particles; saveCfg(); applyCfg();
       e.target.classList.toggle('on', CFG.particles);
@@ -6208,6 +6358,7 @@ function ac() {
   if (actx) {
     if (actx.state === 'suspended') actx.resume();
     if (!master) {
+      smpBoot();
       const comp = actx.createDynamicsCompressor();
       comp.threshold.value = -18; comp.knee.value = 22; comp.ratio.value = 6;
       comp.attack.value = 0.004; comp.release.value = 0.18;
@@ -6274,6 +6425,39 @@ function noiseHit(a, o) {
   src.connect(f); f.connect(g); g.connect(master);
   src.start(t); src.stop(t + dur + 0.02);
 }
+/* ---------- 采样音效（v1.0.40）--------------------------------------------------
+   枪声/爆炸改用录音样本（CC0：opengameart 22 Magnum 枪声、Synthetic Explosion），
+   以 base64 内嵌（合计约 8KB），首次用到时解码；设置里关掉即回到原来的合成音。
+   其余音效（激光、电磁、黏液、冰冻、出兵…）保持合成，不动。 */
+const SMP_SRC = {
+  shot: 'data:audio/mpeg;base64,SUQzBAAAAAAAI1RTU0UAAAAPAAADTGF2ZjU4Ljc2LjEwMAAAAAAAAAAAAAAA//NwwAAAAAAAAAAAAEluZm8AAAAPAAAADAAACA8AKSkpKSkpKSk9PT09PT09PVBQUFBQUFBQZGRkZGRkZGRkd3d3d3d3d3eLi4uLi4uLi56enp6enp6enrKysrKysrKyxcXFxcXFxcXZ2dnZ2dnZ2dns7Ozs7Ozs7P//////////AAAAAExhdmM1OC4xMwAAAAAAAAAAAAAAACQCWwAAAAAAAAgPZkFVrQAAAAAAAAAAAAAAAAD/82DEABiBklSnQRgAgCKsAMYxxsgIxjjHzGMneIld4HfQt3jvom77nE3d4HfRN33fQt338t3eO8Qq7wOFgQLnwfKDQfLnwwXPg+p35xeJDhcHz+XB8uf/OFHNwwXeQKHBPhiJ/nw+Uific+fKLB+p2JwghIlx4URhNBKw1aNF8yl7J2EeOWV4z7L8qoEQ6U0AmIGgFbOoqczN0hn/82LELSoznuJTj2gAw7TMxHuboG5UH4G2FSHINBgZ6y+mMcTwLySgT67mDF92T1sJ8Xy8ZmBIpbrem5fN3L6dM8OIul4dxoPI4inffZOmnT/nC8dJxSSLyaWv22/oLTWm6fahomJdOF00LySSaS0UTH1f7ttobLen/6KLGJqgYmpkYoG2MU/0LYBGwZSlLafrK2OTaqlMqjmWkNUM//NixBQh2fasI89AASfMLBChMWH2nrCEETSTQqKswdHTBI4oOQ96JMKKFiTdjm7iZFaK0bhvJBqOyZNptrVWhpNr/g6DmdVn4uLfk2TWhhb/+sFKJu1g3H8CkP8f5sX/imgt8grQL3ybigTFBVMgXWRQYb3F3//fFfo23/ri6/4qCDQWlrK+SyXTVDLY9KaC/KpdG9aWONNIBMrnIf/zYsQcIEKulPTCRp2SpsNH3mtzyJYOpJVSpRxBBuE83czp1eGvmZ3UxiOe64N1ZDHdRy4dWPTatijUmOGxt11X5KXD/ON+0z/udPifl97yf0goWY0f/2X+vLuhXu540F+3idao0d8zKasVKW9Rh/xSfAh+2PXYfXMtZgz1RJ1mDO1GrDtSuMRGw06Nszdpvok7z7qBgLCI00jaKKP/82DEKygDhnQC0lDtUCpqE4FQqtQuc2UpIXZMObAoeyDho99hgsQ7j1WIZvSkZD4dKlYs2htSpNOhNjbWjjomq7gW9nWcqT09oWDimUlWiLZxhQcFTyrbMzVV3X2e5yJFT1te0rpd8whBjssWsObqscwic2Qlm/THNd4gHO/pP/loQhEJixbl+N0q5Yi6L8P/JpFUYRUE5Vqz6FH/82LEGiI6ynCq0kZ8uHNQofb3DarRfqISs2SJY8yd55d8o6ncKFcMOERnFCBIsCDsROpcIYnHltp5HWym0OhwwWYFKbGRopmVUcQHCgSteE/Edp5vnI7AxIlG+Tz6yPVqqqiTp1K48IphANAsexKPewGg68NJZeNR16PRACwQIAbFzZdRSMnycQjQN8isUskkrqIVa3SLXelcWXJp//NixCEfab55lMpYHHCcyZJg5Wrla2q133q1pNd+lmaQL0bDZzAfNrWCUsMl5zZdMEKaq3F3ream33rP3rs50OXd6sVh8eFXMWCxqtN9MSCIqIgEV8VAR79iJhhKqzS7bZ8k94AZyy+kkgYABofBtZRjyHYfNRGTrSEkwsNrVoyYEqlrXJDlqighJycLr2MMGEhIpQyiZJVmVjcfBP/zYsQzHzm6bOTLEhSTMKuUHm54+aa97Wtzu5w2ctJJ/YqZLU1tR3NrH7l3jMItjSC1rIhowpy0gF06DyKBw5r9JimAKO05I9jhZ4r2aTbUMtBAII7qWZoIAO3ZRotWZlUqgocmDAaBGFmmlog1kxkZCL5uGqsFGsb+7BzUBBmitQJ5kjtIc81jMwYBy8kcpym2ZrV9u9LPclOyHnf/82DERh36tn2OwYY8/4xGyVjdUHR45bTpM5sRHz/75X/VSIwgFCIqAiMBTrADdXTNKZ6cAgEFklQVAWfbFzBYSBKUD30Rk0qCkonLuqHoVxTOyWoaeFprFpATqIgMHE2VhEsOnrFGVzaxkDqPdUHcd3JjuHcPVocd4RAZdKDgoQMGTQIFwOHxtcExdbeKXj1jA89jOcJDxi8asOD/82LEXR0hMm1OYYa0WCzN71rEbEN3exOpGVHhUuUSbiA4TCTqEKoG2ZdGm2uDJSROXFyFGlJJNPeSgiqTH26tMTF1qNmqrkBQ6A5QMBLGbZ1rMx9ARICzNVVVAclXZmYvjMBCm4wYUHfnT0r6VA0DQdesNFgaPEgaPB3rsLPUCrhErh2W3Vgqd/53kgYFq0m3DGPir2DCR48GjxVF//NixHgZwaJYpDMGkKed11EmNGEvUgKP/ngqM/1pb+dq9h4JPohV1vce/6549b//5b7xqUxBTUUzLjEwMKqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqv/zYsShDgAGNXYIRgKqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqo=',
+  boom: 'data:audio/mpeg;base64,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'
+};
+const SMP_BUF = {};
+let SMP_LOADING = false;
+function smpBoot() {
+  if (SMP_LOADING) return;
+  const a = actx;
+  if (!a) return;
+  SMP_LOADING = true;
+  for (const k in SMP_SRC) {
+    fetch(SMP_SRC[k]).then(r => r.arrayBuffer())
+      .then(b => a.decodeAudioData(b))
+      .then(buf => { SMP_BUF[k] = buf; })
+      .catch(() => { SMP_LOADING = false; });
+  }
+}
+function smpPlay(kind, vol, rate) {
+  const buf = SMP_BUF[kind];
+  if (!buf || !master || !actx) return false;
+  const src = actx.createBufferSource();
+  src.buffer = buf;
+  src.playbackRate.value = rate || 1;
+  const g = actx.createGain();
+  g.gain.value = vol;
+  src.connect(g); g.connect(master); src.start();
+  return true;
+}
 function sfx(kind, size) {
   if (!G.sound) return;
   const a = ac(); if (!a) return;
@@ -6286,6 +6470,16 @@ function sfx(kind, size) {
   const gapK = 1 / Math.sqrt(Math.max(1, G.speed || 1));
   if (lastPlay[kind] && now - lastPlay[kind] < minGap * gapK) return;
   lastPlay[kind] = now;
+  // 采样音效：命中就用样本，样本没解码好则自动回落到下面的合成音
+  if (CFG.smp !== 0) {
+    const R = (lo, hi) => lo + Math.random() * (hi - lo);
+    let done = false;
+    if (kind === 'shot') done = smpPlay('shot', .21, R(.94, 1.07));
+    else if (kind === 'boom') done = smpPlay('boom', .55, R(.95, 1.05));
+    else if (kind === 'hit') done = smpPlay('boom', .34, R(.90, 1.12));
+    else if (kind === 'mortarHit') done = smpPlay('boom', .42, R(.92, 1.08));
+    if (done) return;
+  }
   const t = now;
   const rnd = (lo, hi) => lo + Math.random() * (hi - lo);   // 同一音效不机械重复
   switch (kind) {
@@ -6449,7 +6643,7 @@ function sfx(kind, size) {
    设置（本地保存）
    ========================================================= */
 const CFG_KEY = 'fr.cfg.v1';
-let CFG = { music: 0.55, sfx: 0.85, particles: true };   // api 不预置：没配就按「官方默认 / 自托管同端口」走
+let CFG = { music: 0.55, sfx: 0.85, particles: true, smp: 1 };   // api 不预置：没配就按「官方默认 / 自托管同端口」走
 try { Object.assign(CFG, JSON.parse(localStorage.getItem(CFG_KEY) || '{}') || {}); } catch (e) {}
 function saveCfg() { try { localStorage.setItem(CFG_KEY, JSON.stringify(CFG)); } catch (e) {} }
 function applyCfg() {
