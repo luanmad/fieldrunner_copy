@@ -1377,9 +1377,9 @@ function tryPlace(c, r) {
   refreshPaths();
   rebuildHud(); renderPanel(); saveGame(); checkAch();
   sfx('place');
-  if (G.mode === 'hundred' && upkCost() > 0 && G.towers.length === UPK_FREE + 1 && !G.upkTold) {
+  if (G.mode === 'hundred' && upkCost() > 0 && G.towers.length === upkFree() + 1 && !G.upkTold) {
     G.upkTold = true;
-    toast('塔位已超 ' + UPK_FREE + ' 座，之后每多一座每波维护 -$' + upkCost() + '（HUD 有钱币旁提示）');
+    toast('塔位已超 ' + upkFree() + ' 座，之后每多一座每波维护 -$' + upkCost() + '（HUD 有钱币旁提示）');
   }
 }
 
@@ -1555,9 +1555,17 @@ function endWave() {
 const DODGE_ON = true, DODGE_CHANCE = 0.35;
 let AIR_HP_K = 0.85;                     // 空中单位的血量系数（独立曲线，实测标定）   // 子弹类塔对高速目标的闪避率
 const BAL = { hugPath: false, rangeK: 0.78, dmgK: 0.78, dmgKChal: 1.30, priceWave: 0.0, priceMax: 1.0, wallPrice: 5, heavyK: { tank: 1.60, robot: 1.85, boss: 1.60 }, heavyKChal: 1.0, hpLin: 0.14, hpExp: 2.0, hpDiv: 27, hpAll: { easy: 1.15, normal: 1.25, hard: 1.35 }, killRate: 0.34, bonusBase: 5, bonusPerWave: 1.3, hundredCap: 9, bossHpK: 0.80 };
-/* 百关长征：不设塔位上限，但前 24 座免维护，之后每座每波收维护费 —— 铺满整张图会被拖垮 */
-const UPK_FREE = 24, UPK_COST = { easy: 0, normal: 0, hard: 7 };
-const upkCost = () => UPK_COST[G.diff] || 0;          // 简单 / 普通免维护：钱只进不出，能一路累加
+/* 百关长征：不设塔位上限，但前 upkFree 座免维护，之后每座每波收维护费 —— 铺满整张图会被拖垮
+   数值由后台「游戏参数设置」下发（bal.upkFree / upkEasy / upkNormal / upkHard，默认 24 座 · $3/$5/$7），
+   后台没配或本机预览版没有后端时，用下面这套出厂默认值 */
+const UPK_DEF = { free: 24, easy: 3, normal: 5, hard: 7 };
+const upkFree = () => (cfgNum(BAL.upkFree) ? Math.max(0, Math.round(BAL.upkFree)) : UPK_DEF.free);
+function upkCost() {
+  const d = (G && G.diff) || 'normal';
+  const k = d === 'easy' ? 'upkEasy' : d === 'normal' ? 'upkNormal' : 'upkHard';
+  const v = BAL[k];
+  return cfgNum(v) ? Math.max(0, v) : (UPK_DEF[d] != null ? UPK_DEF[d] : 7);
+}
 
 /* =========================================================
    后台可调参数（难度三档 DIFFS + 全局平衡 BAL）
@@ -1584,7 +1592,8 @@ function applyTune(j) {
   }
   const B = j.bal;
   for (const k of ['rangeK', 'dmgK', 'dmgKChal', 'hpLin', 'hpExp', 'hpDiv', 'killRate', 'bonusBase',
-    'bonusPerWave', 'hundredCap', 'bossHpK', 'wallPrice', 'priceWave', 'priceMax', 'heavyKChal']) {
+    'bonusPerWave', 'hundredCap', 'bossHpK', 'wallPrice', 'priceWave', 'priceMax', 'heavyKChal',
+    'upkFree', 'upkEasy', 'upkNormal', 'upkHard']) {
     if (cfgNum(B[k])) { BAL[k] = B[k]; n++; }
   }
   if (typeof B.hugPath === 'boolean') { BAL.hugPath = B.hugPath; n++; }
@@ -1632,7 +1641,7 @@ function upkeepOf() {
   if (G.mode !== 'hundred' || !G.towers.length) return 0;
   const cost = upkCost();
   if (!cost) return 0;                                  // 简单 / 普通：不收维护费
-  const over = G.towers.length - UPK_FREE;
+  const over = G.towers.length - upkFree();
   if (over <= 0) return 0;
   return Math.round(over * cost);
 }
@@ -4372,7 +4381,7 @@ function renderPanel() {
       '<div class="row"><span>下一步</span><b>选塔 → 点地</b></div>' +
       '<div class="row"><span>快捷键</span><b>1–' + (isChalMode() ? CHAL.pool.length : TOWER_ORDER.length) + ' 选塔</b></div>' +
       '<div class="row"><span>必胜法门</span><b>拉长路径</b></div>' +
-      (G.mode === 'hundred' ? '<div class="row"><span>维护费</span><b>' + (upkCost() > 0 ? '24 座后每座 $' + upkCost() + '/波' : '无（简单 / 普通免维护，收入累加）') + '</b></div>' : '') +
+      (G.mode === 'hundred' ? '<div class="row"><span>维护费</span><b>' + (upkCost() > 0 ? upkFree() + ' 座后每座 $' + upkCost() + '/波' : '无（后台已设为 0，不收费）') + '</b></div>' : '') +
       (SKILLS_ON ? '<div class="row"><span>技能</span><b>Q 空袭 / W 急冻</b></div>' : '') +
       (G.mut && G.mut !== 'none' ? '<div class="row"><span>挑战</span><b>' + MUTS[G.mut].name + '</b></div>' : '') +
       '<div class="tip">把塔当墙用，折弯路径让敌人反复穿过同一片火力。空中单位无视迷宫、直线飞基地：导弹 / 激光打满伤害，加特林 / 火焰 / 电磁 / 迫击炮只能打折（迫击炮还常打空），所以直线航路上要留足防空；被减速或冰冻的目标会多挨 25% 伤害。</div>';

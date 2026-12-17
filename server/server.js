@@ -270,6 +270,7 @@ const CFG_DEF = {
     killRate: 0.34, bonusBase: 5, bonusPerWave: 1.3,
     hundredCap: 9, bossHpK: 0.80, wallPrice: 5,
     priceWave: 0.0, priceMax: 1.0, heavyKChal: 1.0,
+    upkFree: 24, upkEasy: 3, upkNormal: 5, upkHard: 7,
     hugPath: false
   }
 };
@@ -282,7 +283,8 @@ const CFG_LIM = {
   'bal.hpAll.*': [0.20, 5, 0], 'bal.heavyK.*': [0.20, 5, 0],
   'bal.killRate': [0, 3, 0], 'bal.bonusBase': [0, 999, 0], 'bal.bonusPerWave': [0, 100, 0],
   'bal.hundredCap': [1, 99, 0], 'bal.bossHpK': [0.10, 5, 0], 'bal.wallPrice': [0, 999, 1],
-  'bal.priceWave': [0, 2, 0], 'bal.priceMax': [1, 5, 0], 'bal.heavyKChal': [0.20, 5, 0]
+  'bal.priceWave': [0, 2, 0], 'bal.priceMax': [1, 5, 0], 'bal.heavyKChal': [0.20, 5, 0],
+  'bal.upkFree': [0, 999, 1], 'bal.upkEasy': [0, 200, 1], 'bal.upkNormal': [0, 200, 1], 'bal.upkHard': [0, 200, 1]
 };
 const cfgLimOf = path => {
   if (CFG_LIM[path]) return CFG_LIM[path];
