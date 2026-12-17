@@ -1107,9 +1107,16 @@ function newGame(mapKey, diffKey, modeKey) {
 
 /* ---------- 本地存档（fr.save.v1） ---------- */
 function snapData() {
+  // wave = 正在打（或刚打完）的那一波；waveDone = 最近一次真正清掉的一波。
+  // 存档落在“波次进行中”（含失守那一刻）时，必须回到 waveDone，
+  // 否则读档会把这一波当成已清，白白跳到下一波。
+  const waveNow = Math.max(0, G.wave | 0);
+  const inWave = (G.phase === 'wave');
+  const waveDone = (inWave && waveNow > 0) ? waveNow - 1 : waveNow;
   const data = {
-    v: 2, map: G.map, diff: G.diff, mode: G.mode, mut: G.mut, timeLeft: G.timeLeft,
-    wave: G.wave, money: G.money, lives: G.lives, score: G.score, playT: G.playT || 0,
+    v: 3, map: G.map, diff: G.diff, mode: G.mode, mut: G.mut, timeLeft: G.timeLeft,
+    wave: waveNow, waveDone,
+    money: G.money, lives: G.lives, score: G.score, playT: G.playT || 0,
     kills: G.kills, built: G.built, stat: G.stat,
     towers: G.towers.map(t => ({ key: t.key, c: t.c, r: t.r, level: t.level, spent: t.spent, branch: t.branch || null }))
   };
@@ -1140,7 +1147,9 @@ function loadData(data) {
     entrances: MAPS[SEL.map].entrances.map(e => ({ c: e[0], r: e[1] })),
     kills: data.kills || 0, built: data.built || 0, spawnN: 0,
     stat: (data.stat && data.stat.dmg) ? data.stat : { dmg: {}, leaks: 0 },
-    money: Math.max(0, Math.round(data.money || 0)), lives: data.lives, wave: data.wave, score: Math.round(data.score || 0),
+    money: Math.max(0, Math.round(data.money || 0)), lives: data.lives,
+    wave: data.waveDone != null ? Math.max(0, data.waveDone | 0) : Math.max(0, data.wave | 0),
+    score: Math.round(data.score || 0),
     phase: 'prep', prep: PREP_TIME,
     towers: [], enemies: [], shots: [], fx: [], floats: [], gooBlobs: [], puddles: [],
     spawnQueue: [], spawnTimer: 0,
@@ -1163,6 +1172,7 @@ function loadData(data) {
     G.towers.push(nt);
     blocked[idx(t.c, t.r)] = 1;
   }
+  G.resumeAt = Math.max(1, (G.wave | 0) + 1);          // 读档后要打的那一波
   rebuildHud(); renderPanel(); syncToggles();
   return true;
 }
@@ -1232,7 +1242,7 @@ function slotLoad(i) {
   if (!loadData(rec.data)) { toast('存档已损坏'); return false; }
   blessLives(false);
   updateHudPrep(); ac(); musicStart();
-  toast('已载入「' + rec.name + '」第 ' + (G.wave || 0) + ' 波');
+  toast('已载入「' + rec.name + '」· 从第 ' + (G.resumeAt || 1) + ' 波开打');
   return true;
 }
 
@@ -4910,6 +4920,8 @@ function showOverlay(kind) {
     try { saved = JSON.parse(lsGet('fr.save.v1') || 'null'); } catch (e) {}
     const hasSave = !!(saved && saved.wave > 0);
     const ebest = +(lsGet('fr_endless_best') || 0);
+    // 存档里 waveDone 才是“已清掉的波次”，继续时打的是下一波
+    const savedNext = Math.max(1, (((saved && (saved.waveDone != null ? saved.waveDone : saved.wave)) | 0) + 1));
     const saveInfo = (hasSave ? (' · 存档：' + (MAPS[saved.map] ? MAPS[saved.map].name : '草地')
         + ' · ' + (DIFFS[saved.diff] ? DIFFS[saved.diff].name : '普通')
         + (MODES[saved.mode] && saved.mode !== 'classic' ? ' · ' + MODES[saved.mode].name : '')
@@ -4962,7 +4974,7 @@ function showOverlay(kind) {
       (SEL.mode === 'challenge' ? '<p style="color:#e6b45a;font-size:12px;margin:6px 0 0">挑战 · 原版：难度固定为困难，100 波。6 座塔按原版定价（$5 / $10 / $20 / $50 / $70 / $120）、射程约 2 格、最高 3 级；坦克 / 机甲 / BOSS 血量翻倍，只有把路绕长磨血才通得过。</p>' : '') +
       '<p style="color:#8b95a3;font-size:12px;margin:6px 0 0">' + curMap.desc + saveInfo + '</p>' +
       '<div class="go">' +
-        (hasSave ? '<button class="big" id="ovGo">继续第 ' + saved.wave + ' 波</button>' : '') +
+        (hasSave ? '<button class="big" id="ovGo">继续第 ' + savedNext + ' 波</button>' : '') +
         '<button class="' + (hasSave ? 'btn' : 'big') + '" id="ovStart">' + (hasSave ? '按上方设置开新局' : '开始布防') + '</button>' +
         '<button class="btn" id="ovHallHome">PK 榜</button>' +
         (slotAll().length ? '<button class="btn" id="ovSlots">存档 ' + slotAll().length + '</button>' : '') +
@@ -5280,7 +5292,8 @@ function showOverlay(kind) {
     const title = '存档 <span>' + (acct ? '云端 · ' + hallEsc(acctNick()) : '仅本机') + '</span>';
     const cur = (G.started && !G.over)
       ? ('当前进度：' + (MAPS[G.map] ? MAPS[G.map].name : '-') + ' · ' + (DIFFS[G.diff] ? DIFFS[G.diff].name : '-')
-         + ' · 第 ' + (G.wave || 0) + ' 波 · $' + Math.round(G.money) + ' · 已打 ' + hallTime((G.playT || 0) * 1000))
+         + (G.phase === 'wave' ? ' · 第 ' + (G.wave || 0) + ' 波进行中（读档会回到这一波开局）' : ' · 已清 ' + (G.wave || 0) + ' 波')
+         + ' · $' + Math.round(G.money) + ' · 已打 ' + hallTime((G.playT || 0) * 1000))
       : '当前没有进行中的对局。';
     ovcard.innerHTML = '<h1>' + title + '</h1>' +
       '<div class="hallsave"><b style="color:#ffd166;font-size:13px">保存本局</b>' +
@@ -5310,7 +5323,7 @@ function showOverlay(kind) {
       if (!loadData(data)) { toast('存档已损坏'); return false; }
       blessLives(false);
       updateHudPrep(); ac(); musicStart();
-      toast('已载入「' + row.name + '」第 ' + (G.wave || 0) + ' 波');
+      toast('已载入「' + row.name + '」· 从第 ' + (G.resumeAt || 1) + ' 波开打');
       return true;
     };
 
