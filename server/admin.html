@@ -216,7 +216,7 @@
         <button class="ghost" id="btnCfgReload">重新读取</button>
         <button class="pri" id="btnCfgSave">保存</button>
       </div>
-      <p class="hint" style="margin:6px 0 10px">只开放「三档难度」和「全局平衡」两组纯数值。保存后写进数据库，玩家端每 45 秒拉一次配置：<b>新开局的难度卡、正在打的这一局的怪血/火力/射程都会跟着变</b>（已开局的资金和生命不追溯）。改坏了点「恢复默认」即可。</p>
+      <p class="hint" style="margin:6px 0 10px">括号里的英文是代码里的字段名（如 DIFFS.hard.hp），鼠标悬停有解释。只开放「三档难度」和「全局平衡」两组纯数值。保存后写进数据库，玩家端每 45 秒拉一次配置：<b>新开局的难度卡、正在打的这一局的怪血/火力/射程都会跟着变</b>（已开局的资金和生命不追溯）。改坏了点「恢复默认」即可。</p>
       <div id="cfgBody"></div>
       <div class="row">
         <button class="ghost" id="btnCfgDefDiff">恢复默认：难度</button>
@@ -288,7 +288,13 @@ const CFG_NAMES = { easy: '简单', normal: '普通', hard: '困难', hpAll: '�
 let cfgDef = null;
 
 function cfgLabelOf(path, leaf) {
-  return CFG_LABEL[path] || CFG_LABEL[path.replace(/\.[^.]*$/, '.*')] || [leaf, ''];
+  if (CFG_LABEL[path]) return CFG_LABEL[path];
+  const seg = path.split('.');                        // diff.easy.hp → diff.*.hp
+  for (let i = 1; i < seg.length; i++) {
+    const p2 = seg.map((x, j) => (j === i ? '*' : x)).join('.');
+    if (CFG_LABEL[p2]) return CFG_LABEL[p2];
+  }
+  return [leaf, ''];
 }
 function cfgFields(obj, prefix, filter) {
   const out = [];
@@ -296,14 +302,18 @@ function cfgFields(obj, prefix, filter) {
     const v = obj[k];
     if (v && typeof v === 'object') {
       if (filter && filter.indexOf(k) < 0) continue;
-      for (const k2 of Object.keys(v)) out.push({ path: prefix + '.' + k + '.' + k2, key: k2, val: v[k2], leaf: k2 });
+      for (const k2 of Object.keys(v)) out.push({ path: prefix + '.' + k + '.' + k2, key: k2, val: v[k2], leaf: k2, parent: k });
     } else out.push({ path: prefix + '.' + k, key: k, val: v, leaf: k });
   }
   return out;
 }
 function cfgInput(f) {
   const lb = cfgLabelOf(f.path, f.leaf);
-  const name = (CFG_NAMES[f.leaf] ? CFG_NAMES[f.leaf] + ' · ' : '') + lb[0];
+  const DIM = ['easy', 'normal', 'hard', 'tank', 'robot', 'boss'];
+  const seg = f.path.split('.');
+  const en = f.parent ? f.parent + '.' + f.leaf
+    : (DIM.indexOf(f.leaf) >= 0 && seg.length >= 3 ? seg[seg.length - 2] + '.' + f.leaf : f.leaf);
+  const name = (CFG_NAMES[f.leaf] ? CFG_NAMES[f.leaf] + ' · ' : '') + lb[0] + '（' + en + '）';
   if (typeof f.val === 'boolean') {
     return '<div><label title="' + lb[1] + '">' + esc(name) + '</label><select data-cfg="' + f.path + '">' +
       '<option value="true"' + (f.val ? ' selected' : '') + '>true（开启）</option>' +
