@@ -1540,7 +1540,7 @@ function endWave() {
    ========================================================= */
 const DODGE_ON = true, DODGE_CHANCE = 0.35;
 let AIR_HP_K = 0.85;                     // 空中单位的血量系数（独立曲线，实测标定）   // 子弹类塔对高速目标的闪避率
-const BAL = { hugPath: true, rangeK: 0.78, dmgK: 0.78, dmgKChal: 1.30, priceWave: 0.030, priceMax: 2.2, wallPrice: 5, hpLin: 0.14, hpExp: 2.0, hpDiv: 27, hpAll: { easy: 1.15, normal: 1.25, hard: 1.35 }, killRate: 0.34, bonusBase: 5, bonusPerWave: 1.3, hundredCap: 9, bossHpK: 0.80 };
+const BAL = { hugPath: false, rangeK: 0.78, dmgK: 0.78, dmgKChal: 1.30, priceWave: 0.030, priceMax: 2.2, wallPrice: 5, hpLin: 0.14, hpExp: 2.0, hpDiv: 27, hpAll: { easy: 1.15, normal: 1.25, hard: 1.35 }, killRate: 0.34, bonusBase: 5, bonusPerWave: 1.3, hundredCap: 9, bossHpK: 0.80 };
 /* 百关长征：不设塔位上限，但前 24 座免维护，之后每座每波收维护费 —— 铺满整张图会被拖垮 */
 const UPK_FREE = 24, UPK_COST = { easy: 3, normal: 5, hard: 7 };
 /* 塔价随波次上涨：铺满整条路的「塔海」在后期买不起，逼玩家用迷宫换单位火力的覆盖次数 */
@@ -4658,7 +4658,7 @@ function showOverlay(kind) {
     const curMap = MAPS[SEL.map];
     ovcard.innerHTML =
       '<h1>坚守阵地 <span>复刻版</span></h1>' +
-      '<p>守住右侧基地。塔会自动堵路，敌人会绕开它们走路——用塔把路径折弯，就是这款游戏的核心。<b>重火力只能贴着路建，路折得越长，能塞的塔越多。</b></p>' +
+      '<p>守住右侧基地。塔可以随便摆，敌人会绕开它们走路——用塔把路径折弯，就是这款游戏的核心。<b>路折得越长，同一个塔就把同一批敌人多打几遍；顶上「路线 ×N」就是当前路的性价比。</b></p>' +
       '<div class="pick">' +
         '<div class="pickrow"><span>地图</span>' + mapBtns + '</div>' +
         '<div class="pickrow"><span>难度</span>' + diffBtns + '</div>' +
@@ -6403,7 +6403,7 @@ function musicSetVolume() {
 const TUT_KEY = 'fr.tut.v1';
 const TUT_STEPS = [
   { sel: '.tbtn', text: '第一步：选一座炮塔。加特林最便宜，前期靠它把敌人的路折弯。', check: () => !!G.placing },
-  { sel: '#cv', text: '第二步：点贴着路的格子放下它。塔会堵路，敌人重新找路绕过去；路越绕，能建塔的格子越多。', check: () => G.towers.length > 0 },
+  { sel: '#cv', text: '第二步：点地图空地放下它。塔会堵路，敌人重新找路绕过去——路越绕，同一个塔打得越久。', check: () => G.towers.length > 0 },
   { sel: '#btnNext', text: '第三步：按「出兵」提前开波，准备时间剩得越多奖励越多。守住右侧基地就通关。', check: () => G.wave > 0 }
 ];
 let tutI = -1;
