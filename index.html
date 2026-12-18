@@ -2159,7 +2159,9 @@ function updateTowers(dt) {
         // 原版黏液对飞行单位同样减速（airSlow 控制对空力度，1 = 与地面同级）
         const targets = inRange(t, upgradeRange(t));
         if (targets.length) {
-          targets.sort((a, b) => progress(b) - progress(a));
+          // v1.0.50：空中优先（用户选定）。原来纯按进度排，地面怪潮一涌上来就吃满 CD，飞机永远排在后面；
+          // 现在先挑空中目标，同类里再按进度（走得最靠前的先粘）。
+          targets.sort((a, b) => (b.air ? 1 : 0) - (a.air ? 1 : 0) || progress(b) - progress(a));
           const target = targets[0];
           t.angle = Math.atan2(target.y - t.y, target.x - t.x);
           t.cd = def.cd; t.flash = 0.18; t.hits++; t.recoil = 1;
