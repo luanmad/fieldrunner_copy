@@ -3435,8 +3435,7 @@ function drawSpriteEnemy(e, ang) {
   }
   e._barY = foot - bob - z.h - 6;
   e._barW = Math.max(20, Math.min(46, z.w * .78));
-  // 满血且没护甲/护盾时血条没信息量，直接跳过（一屏 100+ 只时省掉 3 次路径绘制/只）
-  drawEnemyHp(e);
+  if (!e.boss) drawEnemyHp(e);   // Boss 只显示顶部血条
 }
 
 function drawSoldier(e) {
