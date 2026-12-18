@@ -45,6 +45,7 @@
 <div class="wrap">
   <h1>坚守阵地 · 管理后台 <span>ADMIN</span></h1>
   <p class="hint">榜单数据存在服务器 SQLite 里，所有玩家看到的是同一份。密码错 5 次后必须用邮箱验证码登录。</p>
+  <p class="hint" id="verLine">版本：读取中…</p>
 
   <!-- 登录 -->
   <div class="card" id="loginCard">
@@ -648,6 +649,20 @@ $('uBody').onclick = async e => {
 };
 
 if (token) showPanel(true);
+
+/* 显示当前线上版本：服务端版本 + index.html 里的 GAME_VER，用来确认线上到底跑的哪一版 */
+(function verLine() {
+  const el = document.getElementById('verLine');
+  if (!el) return;
+  fetch('/api/version', { cache: 'no-store' }).then(r => r.json()).then(j => {
+    if (!j || !j.ok) { el.textContent = '版本：读取失败'; return; }
+    const t = j.index_mtime ? new Date(j.index_mtime * 1000).toLocaleString('zh-CN') : '未知';
+    const same = j.game && j.server && j.game === j.server;
+    el.innerHTML = '版本：游戏 <b>v' + (j.game || '未知') + '</b> · 服务端 <b>v' + (j.server || '未知') + '</b>'
+      + (j.game ? (same ? ' <span style="color:#8ad86f">（一致）</span>' : ' <span style="color:#ffb862">（不一致，可能有文件未替换）</span>') : '')
+      + ' · index.html ' + t + ' · ' + (j.index_size ? (j.index_size + ' 字节') : '');
+  }).catch(() => { el.textContent = '版本：读取失败（服务端未升级？）'; });
+})();
 </script>
 </body>
 </html>

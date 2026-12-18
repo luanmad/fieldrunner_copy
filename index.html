@@ -418,7 +418,8 @@
   .dmglist li{display:flex;justify-content:space-between;gap:10px;padding:2px 0;border-bottom:1px dashed rgba(255,255,255,.07);}
   .dmglist b{color:#ffbe83;}
   /* 设置 */
-  .setrow{display:flex;align-items:center;gap:12px;margin:12px 0;font-size:12.5px;color:#cfd9e4;}
+  .tutSuggest{margin:0 0 10px;padding:9px 12px;border-radius:9px;background:rgba(255,209,102,.12);border:1px solid rgba(255,209,102,.42);color:#ffd97a;font-size:12.5px;line-height:1.6;}
+.setrow{display:flex;align-items:center;gap:12px;margin:12px 0;font-size:12.5px;color:#cfd9e4;}
   .setrow>span{width:56px;flex:none;color:#93a1b0;font-size:12px;}
   .setrow input[type=range]{flex:1;accent-color:#ee7d1e;}
   .setrow em{width:34px;text-align:right;font-style:normal;color:#8b95a3;font-size:11.5px;}
@@ -671,6 +672,8 @@
    坚守阵地复刻版 · v3（单位贴图 + 原版炮塔）
    纯原生 Canvas 2D + 无第三方依赖，单文件可运行
    ========================================================= */
+/* 版本号：发版脚本 deploy/release.sh 只改这一行，页面、/api/version、后台都读它 */
+const GAME_VER = '1.0.51';
 const TILE = 48, COLS = 20, ROWS = 12;
 const W = COLS * TILE, H = ROWS * TILE;
 const GATE = { c: COLS - 1, r: 6 };
@@ -4310,6 +4313,7 @@ function loop(now) {
     if (sec !== G._psec) { G._psec = sec; const tb = document.getElementById('timerbox'); if (tb) tb.innerHTML = '⏱ <b>' + hallTime(sec * 1000) + '</b>'; }
   }
   draw();
+  drawTutHints();
   tutCheck();
   requestAnimationFrame(loop);
 }
@@ -5320,6 +5324,8 @@ function showOverlay(kind) {
     ovcard.innerHTML =
       '<h1>坚守阵地 <span>复刻版</span></h1>' +
       '<p>守住右侧基地。塔可以随便摆，敌人会绕开它们走路——用塔把路径折弯，就是这款游戏的核心。<b>路折得越长，同一个塔就把同一批敌人多打几遍；顶上「路线 ×N」就是当前路的性价比。</b></p>' +
+      (FIRST_RUN && SEL.mode !== 'challenge'
+        ? '<p class="tutSuggest">新手建议：先用「简单」把规则和折路布局摸熟——血更厚、钱更多、怪更少。想直接上强度，下面随时换其它难度。</p>' : '') +
       '<div class="pick">' +
         '<div class="pickrow"><span>地图</span>' + mapBtns + '</div>' +
         '<div class="pickrow"><span>难度</span>' + diffBtns + '</div>' +
@@ -6265,6 +6271,8 @@ function showOverlay(kind) {
       '<div class="setrow"><span>音色</span><button class="switch ' + (CFG.smp !== 0 ? 'on' : '') + '" id="cSmp">' + (CFG.smp !== 0 ? '采样' : '合成') + '</button><em style="width:auto">枪炮用录音样本（更真实）；关掉回合成音</em></div>' +
       '<div class="setrow"><span>屏幕</span><button class="switch" id="cFs">全屏横屏</button><button class="switch" id="cFsExit">退出全屏</button><em style="width:auto">iPhone 点「分享 → 添加到主屏幕」，从图标打开即全屏</em></div>' +
       '<div class="setrow"><span>账号</span><button class="switch" id="cAcct">' + (acctOn() ? '个人设置' : '登录 / 注册') + '</button><em style="width:auto">' + (acctOn() ? hallEsc(acctNick()) + ' · 改密码、资料、存档同步' : '登录后云端存档、成绩自动上榜') + '</em></div>' +
+      '<div class="setrow"><span>新手教学</span><button class="switch" id="cTut">重看教学</button><em style="width:auto">从头再走一遍规则与布局引导（会重开这一局）</em></div>' +
+      '<div class="setrow"><span>版本</span><em style="width:auto;color:#8b95a3">v' + GAME_VER + '</em><button class="switch" id="cVerChk">检查更新</button></div>' +
       '<div class="setrow" style="margin-top:18px;align-items:center"><span>在线服务</span><em id="cSrv" style="width:auto;color:#8b95a3">检测中…</em><button class="switch" id="cSrvCheck">重试</button></div>' +
       '<div class="setrow" style="margin-top:12px"><span>我的存档</span><button class="switch" id="cClearSave">清空我的存档</button><button class="switch" id="cClearAch">清空我的成就</button></div>' +
       '<div class="go"><button class="big" id="cClose">完成</button></div>';
@@ -6292,6 +6300,22 @@ function showOverlay(kind) {
     const fsB = document.getElementById('cFs'), fsX = document.getElementById('cFsExit');
     if (fsB) fsB.onclick = () => enterLandscapeFullscreen();
     if (fsX) fsX.onclick = () => exitLandscapeFullscreen();
+    const ctut = document.getElementById('cTut');
+    if (ctut) ctut.onclick = () => {
+      try { localStorage.removeItem(TUT_KEY); } catch (e) {}
+      overlay.style.display = 'none';
+      clearSave(); newGame(SEL.map, SEL.diff, SEL.mode); G.started = true;
+      tutShow(0); toast('新手教学重新开始');
+    };
+    const cvc = document.getElementById('cVerChk');
+    if (cvc) cvc.onclick = () => {
+      fetch('/api/version', { cache: 'no-store' }).then(r => r.json()).then(j => {
+        const srv = (j && j.game) ? String(j.game) : '';
+        if (!srv) { toast('读不到线上版本'); return; }
+        if (srv === GAME_VER) toast('已是最新 v' + GAME_VER);
+        else toast('线上 v' + srv + '，当前页 v' + GAME_VER + '，强制刷新（Ctrl/⌘+Shift+R）', 4000);
+      }).catch(() => toast('读不到线上版本（离线或旧版服务端）'));
+    };
     const cShareBtn = document.getElementById('cShare');
     if (cShareBtn) cShareBtn.onclick = () => { overlay.style.display = 'none'; openShareBox(); };
     document.getElementById('cAcct').onclick = () => { ACCT_BACK = 'set'; showOverlay('acct'); };
@@ -7150,10 +7174,31 @@ function musicSetVolume() {
    新手引导（首局三步）
    ========================================================= */
 const TUT_KEY = 'fr.tut.v1';
+/* 新手判定：启动时算一次存内存（newGame 会写 fr.sel.v1，之后不能再拿 localStorage 判） */
+let FIRST_RUN = false;
+function firstTiming() {
+  try { return !localStorage.getItem(TUT_KEY) && !localStorage.getItem('fr.sel.v1'); } catch (e) { return false; }
+}
+/* 新手教学（v1.0.51 重做）：从“这是什么游戏”讲到“怎么折路挣钱”，
+   能自动推进的步骤给 check，纯讲解的步骤等玩家点「下一步」。hints = 地图上要画的推荐格数量 */
 const TUT_STEPS = [
-  { sel: '.tbtn', text: '第一步：选一座炮塔。加特林最便宜，前期靠它把敌人的路折弯。', check: () => !!G.placing },
-  { sel: '#cv', text: '第二步：点地图空地放下它。塔会堵路，敌人重新找路绕过去——路越绕，同一个塔打得越久。', check: () => G.towers.length > 0 },
-  { sel: '#btnNext', text: '第三步：按「出兵」提前开波，准备时间剩得越多奖励越多。守住右侧基地就通关。', check: () => G.wave > 0 }
+  { sel: null, text: '欢迎。目标只有一个：别让敌人走到右边那块绿色基地。左边红色是入口，中间这条路是敌人的行进路线；漏怪扣心，心扣光就结束。',
+    check: null },
+  { sel: '.tbtn', text: '第一步：选塔。点塔栏第 1 个「加特林 $5」——它最便宜，前期主要拿它当墙，把敌人的路折弯。',
+    check: () => !!G.placing },
+  { sel: '#stage', hints: 3,
+    text: '第二步：把塔放到金色虚线框里（就在路面上）。塔压住路面，敌人必须绕行，「路线 ×N」会立刻跳上去——这就是这款游戏的核心。',
+    check: () => G.towers.length >= 1 || G.wave >= 1 },
+  { sel: '#stage', hints: 2,
+    text: '再放 2 座继续堵（虚线框），把路折成 S 形。路线越长，同一座塔把同一批敌人打的时间越久——顶上「路线 ×N」越大越值。',
+    check: () => G.towers.length >= 3 || G.wave >= 1 },
+  { sel: '#btnNext', text: '第三步：按「出兵」提前开波。准备时间剩得越多，开波奖励越多；不按也会自己开。',
+    check: () => G.wave >= 1 },
+  { sel: '#cv', text: '第四步：点自己的塔可以升级（伤害、射程都涨），右键卖出返还一部分钱。塔位和钱都有限，别乱铺。',
+    check: null },
+  { sel: '#money', text: '第五步：钱来自击杀和每波结算。简单 / 普通不收维护费；困难每座塔每波扣 $7，塔越多越吃钱。',
+    check: null },
+  { sel: null, text: '教学结束。想再看一次：设置 →「新手教学」。祝你好运。', check: null }
 ];
 let tutI = -1;
 const tutEl = document.getElementById('tut');
@@ -7169,7 +7214,7 @@ function tutShow(i) {
   tutEl.classList.add('on');
   tutEl.querySelector('.step').textContent = '新手引导 ' + (i + 1) + ' / ' + TUT_STEPS.length;
   tutEl.querySelector('.txt').textContent = st.text;
-  tutEl.querySelector('.go').textContent = (i === TUT_STEPS.length - 1) ? '开始游戏' : '下一步';
+  tutEl.querySelector('.go').textContent = (i === TUT_STEPS.length - 1) ? '开始打' : '下一步';
   const bubble = tutEl.querySelector('.bubble');
   const stage = document.getElementById('stage').getBoundingClientRect();
   if (target) {
@@ -7188,6 +7233,48 @@ function tutShow(i) {
     bubble.style.top = '40%';
   }
 }
+/* 推荐格：从当前路径两侧的空地里挑（不写死坐标，换地图也对） */
+function tutSuggestSpots(n) {
+  const e0 = G.entrances && G.entrances[0];
+  if (!e0) return [];
+  const path = findPath(e0.c, e0.r, GATE.c, GATE.r) || [];
+  if (path.length < 6) return [];
+  /* 直接给“路上的空格”：塔压在路径上，敌人必须绕行，路立刻变长（这才是折路）。
+     每选一格都模拟占用一次，保证提示的三格不会把路彻底堵死。 */
+  const out = [], sim = [];
+  const step = Math.max(2, Math.round(path.length / 8));
+  try {
+    for (let i = Math.floor(path.length * 0.3); i < path.length - 3 && out.length < n; i += step) {
+      const p = path[i];
+      const k = idx(p.c, p.r);
+      if (blocked[k] || reserved(p.c, p.r) || towerAt(p.c, p.r)) continue;
+      blocked[k] = 1; sim.push(k);
+      const okk = G.entrances.every(e => !!findPath(e.c, e.r, GATE.c, GATE.r));
+      if (!okk) { blocked[k] = 0; sim.pop(); continue; }
+      out.push({ c: p.c, r: p.r });
+    }
+  } finally {
+    for (const k of sim) blocked[k] = 0;   // 只画提示，不真占格（异常也要还原，否则路会被堵死）
+  }
+  return out;
+}
+function drawTutHints() {
+  if (tutI < 0) return;
+  const st = TUT_STEPS[tutI];
+  if (!st || !st.hints) return;
+  const spots = tutSuggestSpots(st.hints);
+  if (!spots.length) return;
+  ctx.save();
+  ctx.setLineDash([9, 6]);
+  ctx.lineWidth = 3;
+  ctx.strokeStyle = 'rgba(255,209,102,.95)';
+  for (const sp of spots) ctx.strokeRect(sp.c * TILE + 3, sp.r * TILE + 3, TILE - 6, TILE - 6);
+  ctx.setLineDash([]);
+  ctx.globalAlpha = .12;
+  ctx.fillStyle = '#ffd166';
+  for (const sp of spots) ctx.fillRect(sp.c * TILE + 3, sp.r * TILE + 3, TILE - 6, TILE - 6);
+  ctx.restore();
+}
 function tutEnd() {
   tutEl.classList.remove('on');
   tutClearHi();
@@ -7197,7 +7284,8 @@ function tutEnd() {
 function tutCheck() {
   if (tutI < 0) return;
   const st = TUT_STEPS[tutI];
-  if (st && st.check()) tutShow(tutI + 1);
+  if (!st) return;
+  if (st.check && st.check()) tutShow(tutI + 1);
 }
 tutEl.querySelector('.go').addEventListener('click', () => { if (tutI >= 0) tutShow(tutI + 1); });
 tutEl.querySelector('.skip').addEventListener('click', tutEnd);
@@ -7210,6 +7298,9 @@ function tutStartIfNew() {
 /* =========================================================
    启动
    ========================================================= */
+/* 第一次进游戏的玩家：默认选中「简单」（仍可手动改），配合教学第一步的建议 */
+FIRST_RUN = firstTiming();
+if (FIRST_RUN && SEL.mode !== 'challenge') SEL.diff = 'easy';
 newGame(SEL.map, SEL.diff, SEL.mode);
 applyCfg();
 showOverlay('start');

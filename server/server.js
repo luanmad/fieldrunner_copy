@@ -27,6 +27,8 @@ const path = require('node:path');
 const crypto = require('node:crypto');
 const tls = require('node:tls');
 
+/* 服务端版本：与 index.html 里的 GAME_VER 一起由 deploy/release.sh 自动改 */
+const SERVER_VER = '1.0.51';
 const PORT = +(process.env.PORT || 8787);
 const DB_PATH = process.env.DB_PATH || path.join(__dirname, 'data', 'hall.db');
 const ADMIN_ACC = process.env.ADMIN_ACC || 'admin';
@@ -295,6 +297,24 @@ const cfgLimOf = path => {
   }
   return null;
 };
+/* 读 ../index.html 里的 GAME_VER（缓存 10s，避免每次请求都读文件） */
+let _gv = { ver: '', mtime: 0, size: 0, at: 0 };
+function gameVerInfo() {
+  const t = Date.now();
+  if (t - _gv.at < 10000) return _gv;
+  const f = path.join(__dirname, '..', 'index.html');
+  let ver = '', mtime = 0, size = 0;
+  try {
+    const st = fs.statSync(f);
+    mtime = Math.round(st.mtimeMs / 1000); size = st.size;
+    if (st.size < 8 * 1024 * 1024) {
+      const m = /const\s+GAME_VER\s*=\s*['"]([0-9][^'"]*)['"]/.exec(fs.readFileSync(f, 'utf8'));
+      if (m) ver = m[1];
+    }
+  } catch (e) { /* 没 index.html 就只报服务端版本 */ }
+  _gv = { ver, mtime, size, at: t };
+  return _gv;
+}
 function cfgLoad() {
   const out = JSON.parse(JSON.stringify(CFG_DEF));
   for (const g of ['diff', 'bal']) {
@@ -506,7 +526,14 @@ const server = http.createServer(async (req, res) => {
       res.setHeader('Cache-Control', 'no-store');
       return okJson(res, { ok: true, ver: cfgVer(), diff: c.diff, bal: c.bal });
     }
-    if (p === '/api/ping') return okJson(res, { ok: true, time: now(), hall: db.prepare('SELECT COUNT(*) AS c FROM hall').get().c });
+    if (p === '/api/ping') return okJson(res, { ok: true, time: now(), ver: SERVER_VER, hall: db.prepare('SELECT COUNT(*) AS c FROM hall').get().c });
+
+    /* 版本自检：前端版本（读 index.html 里的 GAME_VER）+ 服务端版本 + 文件时间，用于确认线上跑的是哪一版 */
+    if (p === '/api/version' && req.method === 'GET') {
+      const v = gameVerInfo();
+      res.setHeader('Cache-Control', 'no-store');
+      return okJson(res, { ok: true, server: SERVER_VER, game: v.ver, index_mtime: v.mtime, index_size: v.size, time: now() });
+    }
 
     /* 榜单：前 10 */
     if (p === '/api/hall' && req.method === 'GET') {
