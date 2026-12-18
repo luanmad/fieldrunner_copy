@@ -186,7 +186,15 @@
   #overlay p{margin:9px 0;font-size:13px;color:#bcc8d6;}
   #overlay ul{margin:8px 0 4px;padding-left:18px;font-size:12.5px;color:#98a6b4;}
   #overlay ul li{margin:3px 0;}
-  #overlay .go{margin-top:16px;display:flex;gap:10px;align-items:center;}
+  #overlay .go{margin-top:16px;display:flex;gap:10px;align-items:center;flex-wrap:wrap;}
+  /* v1.0.48：结算页「分享成绩卡」放大成次级主按钮（原来和「换个地图」同款小灰钮，根本看不见） */
+  #overlay .shareBtn{font:inherit;font-size:13.5px;font-weight:800;cursor:pointer;color:#ffd166;
+    background:linear-gradient(180deg,rgba(255,209,102,.20),rgba(255,209,102,.06));
+    border:1px solid rgba(255,209,102,.62);border-radius:11px;padding:11px 20px;
+    box-shadow:0 4px 0 rgba(120,90,20,.5),0 8px 18px rgba(255,190,60,.12);
+    transition:filter .15s,transform .1s;}
+  #overlay .shareBtn:hover{filter:brightness(1.14);}
+  #overlay .shareBtn:active{transform:translateY(2px);box-shadow:0 2px 0 rgba(120,90,20,.5);}
   .big{font:inherit;font-size:14px;font-weight:800;cursor:pointer;color:#2b1806;
     background:linear-gradient(180deg,#ffb964,#ee7d1e);border:1px solid #ffca91;
     border-radius:11px;padding:11px 24px;
@@ -5165,7 +5173,9 @@ function hallWireSave() {
   if (b) b.onclick = go;
   if (!G._autoToSlots) {
     G._autoToSlots = true;
-    setTimeout(() => { if (curOv === 'lose') showOverlay('slots'); else G._autoToSlots = false; }, 500);
+    clearTimeout(G._slotsT);
+    // v1.0.48：原来 0.5s 就跳到存档页，结算页的「分享成绩卡」几乎点不到；改成 6s，且点分享会取消这次跳转
+    G._slotsT = setTimeout(() => { if (curOv === 'lose') showOverlay('slots'); else G._autoToSlots = false; }, 6000);
   }
 }
 
@@ -5319,13 +5329,13 @@ function showOverlay(kind) {
       tips.map(t => '<p style="color:#8b95a3">' + t + '</p>').join('') +
       '<p style="color:#8b95a3">本局用时 <b>' + hallTime(G._hallRec.ms) + '</b>（按 1× 折算） · 剩余金钱 <b>$' + Math.round(G.money) + '</b> · ' + MAPS[G.map].name + ' · ' + DIFFS[G.diff].name + '</p>' +
       hallSaveHTML() +
-      '<div class="go"><button class="big" id="ovAgain">再来一局</button><button class="btn" id="ovShare">分享成绩</button><button class="btn" id="ovMenu">换个地图</button><button class="btn" id="ovHall">PK 榜</button></div>';
+      '<div class="go"><button class="big" id="ovAgain">再来一局</button><button class="shareBtn" id="ovShare">分享成绩卡</button><button class="btn" id="ovMenu">换个地图</button><button class="btn" id="ovHall">PK 榜</button></div>';
     document.getElementById('ovAgain').onclick = () => {
       clearSave(); newGame(G.map, G.diff, G.mode); G.started = true;
       overlay.style.display = 'none';
     };
     const sb2 = document.getElementById('ovShare');
-    if (sb2) sb2.onclick = () => shareScoreCard(false);
+    if (sb2) sb2.onclick = () => { G._autoToSlots = false; clearTimeout(G._slotsT); shareScoreCard(false); };
     document.getElementById('ovMenu').onclick = () => { clearSave(); showOverlay('start'); };
     const hb2 = document.getElementById('ovHall');
     if (hb2) hb2.onclick = () => { hallWireSave(); showOverlay('hall'); };
@@ -5349,13 +5359,13 @@ function showOverlay(kind) {
         ? '<p style="color:#ffd166;font-weight:800">解锁新地图：' + G._newUnlock.map(k => MAPS[k].name).join('、') + '！</p>' : '') +
       '<p style="color:#8b95a3">' + MAPS[G.map].name + ' · ' + DIFFS[G.diff].name + ' 通关（本图最佳 ★' + mapStars(G.map) + '）。用时 <b>' + hallTime(G._hallRec.ms) + '</b>。</p>' +
       hallSaveHTML() +
-      '<div class="go"><button class="big" id="ovAgain">再打一局</button><button class="btn" id="ovShare">分享成绩</button><button class="btn" id="ovMenu">换个地图</button><button class="btn" id="ovHall">PK 榜</button></div>';
+      '<div class="go"><button class="big" id="ovAgain">再打一局</button><button class="shareBtn" id="ovShare">分享成绩卡</button><button class="btn" id="ovMenu">换个地图</button><button class="btn" id="ovHall">PK 榜</button></div>';
     document.getElementById('ovAgain').onclick = () => {
       clearSave(); newGame(G.map, G.diff, G.mode); G.started = true;
       overlay.style.display = 'none';
     };
     const sb1 = document.getElementById('ovShare');
-    if (sb1) sb1.onclick = () => shareScoreCard(true);
+    if (sb1) sb1.onclick = () => { G._autoToSlots = false; clearTimeout(G._slotsT); shareScoreCard(true); };
     document.getElementById('ovMenu').onclick = () => { clearSave(); showOverlay('start'); };
     const hb = document.getElementById('ovHall');
     if (hb) hb.onclick = () => { hallWireSave(); showOverlay('hall'); };
