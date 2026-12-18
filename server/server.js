@@ -676,9 +676,9 @@ const server = http.createServer(async (req, res) => {
     if (p === '/api/event' && req.method === 'POST') {
       const b = await readBody(req);
       const act = clean(b.act || '', 24).trim();
-      const ALLOW = ['game-start', 'game-end', 'ach', 'quit', 'load'];
+      const ALLOW = ['game-start', 'game-end', 'ach', 'quit', 'load', 'wave', 'share', 'rot-hint'];
       if (!ALLOW.includes(act)) return okJson(res, { ok: false, error: '未知行为' });
-      const key = 'ev:' + ip;
+      const key = 'ev:' + act + ':' + ip;   // 按行为分桶，避免不同事件互相挤掉
       const last = evThrottle.get(key) || 0;
       if (now() - last < 800) return okJson(res, { ok: true, skipped: true });
       evThrottle.set(key, now());
