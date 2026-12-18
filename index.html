@@ -821,6 +821,20 @@ const ATLAS = document.getElementById('atlasSrc');
 /* 贴图取源：默认整张图集；如需外挂单张图，往 SPR_SRC 里注册即可 */
 const SPR_SRC = {};
 function sprImg(key) { const m = SPR_META[key]; return (m && m.src && SPR_SRC[m.src]) || ATLAS; }
+/* 切片缓存（v1.0.45）：大图集取子矩形在部分后端上要重建采样源，切成独立小画布后
+   每帧只是一次整图 blit，敌人/载具/塔都走这里。按 key 惰性生成，一张约 30~60KB。 */
+const SPR_TILE = new Map();
+function sprTile(key) {
+  const hit = SPR_TILE.get(key);
+  if (hit) return hit;
+  const m = SPR_META[key], img = sprImg(key);
+  if (!m || !img || !img.complete || !img.naturalWidth) return null;
+  const cv = document.createElement('canvas');
+  cv.width = m.w; cv.height = m.h;
+  cv.getContext('2d').drawImage(img, m.x, m.y, m.w, m.h, 0, 0, m.w, m.h);
+  SPR_TILE.set(key, cv);
+  return cv;
+}
 function sprReady(key) { const img = sprImg(key); return !!(img && img.complete && img.naturalWidth); }
 function sprSize(key, mul) {
   const s = SPR_META[key];
@@ -863,15 +877,41 @@ function drawSpriteFoot(key, cx, footY, mul, opt) {
   if (!s || !ATLAS.complete || !ATLAS.naturalWidth) return null;
   const z = sprSize(key, mul);
   const g = opt && opt.g ? opt.g : ctx;
+  const tile = sprTile(key);
   g.save();
   if (opt && opt.alpha != null) g.globalAlpha = opt.alpha;
-  if (opt && opt.flip) { g.translate(cx, 0); g.scale(-1, 1); g.drawImage(ATLAS, s.x, s.y, s.w, s.h, -z.w / 2, footY - z.h, z.w, z.h); }
-  else g.drawImage(ATLAS, s.x, s.y, s.w, s.h, cx - z.w / 2, footY - z.h, z.w, z.h);
+  if (opt && opt.flip) { g.translate(cx, 0); g.scale(-1, 1); g.drawImage(tile, -z.w / 2, footY - z.h, z.w, z.h); }
+  else g.drawImage(tile, cx - z.w / 2, footY - z.h, z.w, z.h);
   g.restore();
   return z;
 }
 
 /* 空中单位：只做螺旋桨转动 —— 两帧对齐绘制，机身不位移 */
+/* 旋转贴图按角度分档缓存（v1.0.45）：Canvas2D 里带 rotate 的 drawImage 走逐像素重采样，
+   约是纯 blit 的 20 倍。车辆朝向是按路段的固定角度，分 16 档完全够用，命中率极高。
+   缓存按设备像素烘焙，绘制时 1:1 贴，零重采样。 */
+const ROT_SPR = new Map();
+let ROT_ID = 0;
+function rotSpr(tile, w, h, ang) {
+  const bucket = ((Math.round(ang / (Math.PI / 8)) % 16) + 16) % 16;
+  const key = (tile.__id || (tile.__id = ++ROT_ID)) + '|' + bucket + '|' + Math.round(w) + '|' + Math.round(h);
+  const hit = ROT_SPR.get(key);
+  if (hit) return hit;
+  const pad = 2, dw = Math.ceil(w) , dh = Math.ceil(h);
+  const side = Math.ceil(Math.hypot(dw, dh)) + pad * 2;
+  const cv = document.createElement('canvas');
+  cv.width = Math.ceil(side * DPR); cv.height = Math.ceil(side * DPR);
+  const g = cv.getContext('2d');
+  g.setTransform(DPR, 0, 0, DPR, 0, 0);
+  g.translate(side / 2, side / 2);
+  g.rotate(bucket * Math.PI / 8);
+  g.drawImage(tile, -dw / 2, -dh / 2, dw, dh);
+  const rec = { cv, side };
+  if (ROT_SPR.size > 400) ROT_SPR.clear();
+  ROT_SPR.set(key, rec);
+  return rec;
+}
+
 function drawSpriteOsc(d, key, cx, footY, mul, opt) {
   const s = SPR_META[key];
   if (!s || !ATLAS.complete || !ATLAS.naturalWidth) return null;
@@ -882,10 +922,11 @@ function drawSpriteOsc(d, key, cx, footY, mul, opt) {
   const g = opt && opt.g ? opt.g : ctx;
   g.save();
   if (opt && opt.alpha != null) g.globalAlpha = opt.alpha;
+  const tile = sprTile(key);
   if (opt && opt.flip) {
     g.translate(cx, 0); g.scale(-1, 1);
-    g.drawImage(ATLAS, s.x, s.y, s.w, s.h, -(x - cx) - z.w, y, z.w, z.h);
-  } else g.drawImage(ATLAS, s.x, s.y, s.w, s.h, x, y, z.w, z.h);
+    g.drawImage(tile, -(x - cx) - z.w, y, z.w, z.h);
+  } else g.drawImage(tile, x, y, z.w, z.h);
   g.restore();
   return z;
 }
@@ -2388,7 +2429,42 @@ roadCanvas.width = W * DPR; roadCanvas.height = H * DPR;
 /* 塔影层：所有炮塔的投影预渲染成一张图，只在塔位/等级变化时重绘（每帧只 blit 一次） */
 const shadowCanvas = document.createElement('canvas');
 shadowCanvas.width = W * DPR; shadowCanvas.height = H * DPR;
+/* 合成底图（v1.0.45）：地面 / 障碍 / 道路 / 塔影 / 网格 合到一张画布，
+   每帧从 4~5 次全屏 blit 降到 1 次；只在塔位变化、换图、切网格时重绘。 */
+const baseCanvas = document.createElement('canvas');
+baseCanvas.width = W * DPR; baseCanvas.height = H * DPR;
+let BASE_DIRTY = true, BASE_GRID = null;
+/* 自适应画质（v1.0.45）：按实测帧耗时在 3 档间自动升降，保住帧率优先于保住装饰层。
+   2 = 全开；1 = 省软影 / 等级环 / 进化光晕；0 = 再省粒子与血条。 */
+function Q(n) { return (G.q === undefined ? 2 : G.q) >= n; }
+function tickQuality(ft) {
+  G.qt = G.qt ? G.qt * .88 + ft * .12 : ft;
+  if (G.qt > 26) { G.qd = (G.qd || 0) + 1; G.qu = 0; }
+  else if (G.qt < 13) { G.qu = (G.qu || 0) + 1; G.qd = 0; }
+  else { G.qd = 0; G.qu = 0; return; }
+  const q = G.q === undefined ? 2 : G.q;
+  if (G.qd > 40 && q > 0) { G.q = q - 1; G.qd = 0; G.qm = 0; }
+  else if (G.qu > 150 && q < 2) { G.q = q + 1; G.qu = 0; G.qm = 0; }
+}
+function paintBase() {
+  const g = baseCanvas.getContext('2d');
+  g.setTransform(1, 0, 0, 1, 0, 0);
+  g.clearRect(0, 0, baseCanvas.width, baseCanvas.height);
+  g.drawImage(groundCanvas, 0, 0);
+  g.drawImage(obstacleCanvas, 0, 0);
+  g.drawImage(roadCanvas, 0, 0);
+  g.drawImage(shadowCanvas, 0, 0);
+  if (G.showGrid) {
+    g.setTransform(DPR, 0, 0, DPR, 0, 0);
+    g.strokeStyle = 'rgba(232,255,200,.11)'; g.lineWidth = 1;
+    for (let c = 1; c < COLS; c++) { g.beginPath(); g.moveTo(c * TILE, 0); g.lineTo(c * TILE, H); g.stroke(); }
+    for (let r = 1; r < ROWS; r++) { g.beginPath(); g.moveTo(0, r * TILE); g.lineTo(W, r * TILE); g.stroke(); }
+  }
+  BASE_GRID = !!G.showGrid;
+  BASE_DIRTY = false;
+}
 function paintTowerShadows() {
+  BASE_DIRTY = true;
   const g = shadowCanvas.getContext('2d');
   g.setTransform(DPR, 0, 0, DPR, 0, 0);
   g.clearRect(0, 0, W, H);
@@ -2491,13 +2567,31 @@ function shadowDirSpr() {
   return cv;
 }
 /* x,y = 物体落脚点；rx,ry ≈ 原阴影半宽/半高；a ≈ 0.25~0.45 */
+/* 投影分档贴图缓存（v1.0.45）：原来每次都要把 130px 的软影整张重采样缩到指定大小，
+   120 个敌人就是 120 次缩放开销。按缩放档位烘焙一次，运行时 1:1 贴，开销≈平铺。 */
+const SHADOW_BC = new Map();
+function shadowBucketed(spr, k) {
+  const q = Math.max(1, Math.round(k * 16)) / 16;      // 1/16 一档，肉眼无差
+  const key = (spr.__id || (spr.__id = ++SHADOW_BC_ID)) + '|' + q;
+  const hit = SHADOW_BC.get(key);
+  if (hit) return hit;
+  const cv = document.createElement('canvas');
+  cv.width = Math.max(2, Math.round(spr.width * q));
+  cv.height = Math.max(2, Math.round(spr.height * q));
+  cv.getContext('2d').drawImage(spr, 0, 0, cv.width, cv.height);
+  SHADOW_BC.set(key, cv);
+  return cv;
+}
+let SHADOW_BC_ID = 0;
 function shadowCast(g, x, y, rx, ry, a) {
   if (!(rx > 0) || !(ry > 0)) return;
+  if (!Q(2)) return;                     // 自动降级档：省掉动态软影（静态塔影仍在地面层）
   const s = shadowDirSpr();
   const k = rx / SHADOW_DIR_RX;
+  const img = shadowBucketed(s, k);
   g.save();
   g.globalAlpha = Math.min(.95, a * 1.25);
-  g.drawImage(s, x - SHADOW_DIR_CX * k, y - SHADOW_DIR_CY * k, s.width * k, s.height * k);
+  g.drawImage(img, x - SHADOW_DIR_CX * k, y - SHADOW_DIR_CY * k);
   g.restore();
 }
 
@@ -2527,13 +2621,30 @@ function hurtVignetteSpr() {
   HURT_SPR = cv; HURT_KEY = key;
   return cv;
 }
-function glowSpot(g, x, y, r, rgb, a) {
-  const grd = g.createRadialGradient(x, y, 0, x, y, r);
+/* 光斑贴图缓存（v1.0.45）：createRadialGradient 每次要新建对象 + 每次填充都要重算渐变，
+   枪口焰一帧几十个。改成按「半径档 × 颜色」预烘焙一张，运行时只剩一次叠加 blit。 */
+const GLOW_SPR = new Map();
+function glowSpr(r, rgb) {
+  const rr2 = Math.max(2, Math.round(r / 2) * 2);        // 半径取偶，档位少一点
+  const key = rgb + '|' + rr2;
+  const hit = GLOW_SPR.get(key);
+  if (hit) return hit;
+  const cv = document.createElement('canvas');
+  cv.width = cv.height = rr2 * 2;
+  const g2 = cv.getContext('2d');
+  const grd = g2.createRadialGradient(rr2, rr2, 0, rr2, rr2, rr2);
   grd.addColorStop(0, 'rgba(' + rgb + ',1)');
   grd.addColorStop(.45, 'rgba(' + rgb + ',.45)');
   grd.addColorStop(1, 'rgba(' + rgb + ',0)');
+  g2.fillStyle = grd;
+  g2.beginPath(); g2.arc(rr2, rr2, rr2, 0, 6.283); g2.fill();
+  GLOW_SPR.set(key, cv);
+  return cv;
+}
+function glowSpot(g, x, y, r, rgb, a) {
+  const spr = glowSpr(r, rgb);
   g.save(); g.globalCompositeOperation = 'lighter'; g.globalAlpha = a;
-  g.fillStyle = grd; g.beginPath(); g.arc(x, y, r, 0, 6.283); g.fill();
+  g.drawImage(spr, x - spr.width / 2, y - spr.height / 2, spr.width, spr.height);
   g.restore();
 }
 
@@ -2558,6 +2669,7 @@ const GROUNDS = {
 };
 
 function paintGround() {
+  BASE_DIRTY = true;
   const pal = GROUNDS[MAP.key] || GROUNDS.grasslands;
   const g = groundCanvas.getContext('2d');
   g.setTransform(DPR, 0, 0, DPR, 0, 0);
@@ -2637,6 +2749,7 @@ function paintGround() {
 const obstacleCanvas = document.createElement('canvas');
 obstacleCanvas.width = W * DPR; obstacleCanvas.height = H * DPR;
 function paintObstacles() {
+  BASE_DIRTY = true;
   const g = obstacleCanvas.getContext('2d');
   g.setTransform(DPR, 0, 0, DPR, 0, 0);
   g.clearRect(0, 0, W, H);
@@ -2676,6 +2789,7 @@ function paintObstacles() {
 
 /* ---------- 土路（跟随当前最短路径重绘） ---------- */
 function paintRoad() {
+  BASE_DIRTY = true;
   const list = (G && G.entrances && G.entrances.length) ? G.entrances : [ENTRANCE];
   const paths = list.map(e => findPath(e.c, e.r, GATE.c, GATE.r)).filter(Boolean);
   const g = roadCanvas.getContext('2d');
@@ -2925,58 +3039,65 @@ function drawTowerShape(g, key, x, y, angle, level, flash, scale) {
 }
 
 /* 等级环：铜一环、银两环、金三环 + 刻度点，四阶（进化）用分支色加粗 */
-function starPath(cx, cy, r) {
-  ctx.beginPath();
-  for (let i = 0; i < 10; i++) {
-    const a = -Math.PI / 2 + i * Math.PI / 5;
-    const rr = i % 2 ? r * .46 : r;
-    const x = cx + Math.cos(a) * rr, y = cy + Math.sin(a) * rr;
-    if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+/* 等级环贴图缓存（v1.0.45）：底座渐变 + 环 + 星星全是静态的，按「等级 × 颜色」烘焙一次 */
+const RING_SPR = new Map();
+function ringSprite(lv, col, radius, shadowOnly) {
+  const r = Math.round(radius);
+  const key = lv + '|' + col + '|' + r + (shadowOnly ? '|s' : '');
+  const hit = RING_SPR.get(key);
+  if (hit) return hit;
+  const rx = r * .96, ry = r * .62;
+  const pad = 6, w = Math.ceil(rx * 2) + pad * 2, h = Math.ceil(ry * 2) + pad * 2 + 16;
+  const cv = document.createElement('canvas');
+  cv.width = w; cv.height = h;
+  const g2 = cv.getContext('2d');
+  const cx2 = w / 2, cy2 = pad + ry;
+  if (shadowOnly) {
+    // 贴图炮塔自带底座：只在脚下压一点暗影，让等级星读得清
+    g2.globalAlpha = .38;
+    g2.beginPath(); g2.ellipse(cx2, cy2 + 8, rx * .62, ry * .46, 0, 0, 6.283);
+    g2.fillStyle = 'rgba(10,14,10,.9)'; g2.fill();
+  } else {
+    const grd = g2.createRadialGradient(cx2, cy2 - ry * .55, 2, cx2, cy2, Math.max(rx, ry));
+    if (lv >= 4) { grd.addColorStop(0, 'rgba(46,38,58,.96)'); grd.addColorStop(1, 'rgba(16,12,24,.92)'); }
+    else if (lv === 3) { grd.addColorStop(0, 'rgba(80,62,26,.96)'); grd.addColorStop(1, 'rgba(28,20,8,.92)'); }
+    else { grd.addColorStop(0, 'rgba(56,62,74,.96)'); grd.addColorStop(1, 'rgba(18,22,28,.92)'); }
+    g2.beginPath(); g2.ellipse(cx2, cy2, rx, ry, 0, 0, 6.283);
+    g2.fillStyle = grd; g2.fill();
+    g2.globalAlpha = lv >= 4 ? .95 : .82;
+    g2.strokeStyle = col; g2.lineWidth = lv >= 4 ? 2.6 : (lv === 3 ? 2.1 : 1.5); g2.stroke();
+    if (lv >= 3) {
+      g2.globalAlpha *= .5; g2.lineWidth = 1;
+      g2.beginPath(); g2.ellipse(cx2, cy2 - 1, rx * .74, ry * .7, 0, 0, 6.283); g2.stroke();
+    }
   }
-  ctx.closePath();
+  // 等级星：银 1 / 金 2 / 分支色 3
+  const n = lv - 1, gap = 9, sy = cy2 + ry + 7;
+  g2.globalAlpha = 1;
+  for (let i = 0; i < n; i++) {
+    const sx = cx2 + (i - (n - 1) / 2) * gap;
+    g2.beginPath();
+    for (let k = 0; k < 10; k++) {
+      const a = -Math.PI / 2 + k * Math.PI / 5, rr = k % 2 ? 4.2 * .46 : 4.2;
+      const px = sx + Math.cos(a) * rr, py = sy + Math.sin(a) * rr;
+      k ? g2.lineTo(px, py) : g2.moveTo(px, py);
+    }
+    g2.closePath();
+    g2.fillStyle = col; g2.fill();
+    g2.strokeStyle = 'rgba(30,20,4,.65)'; g2.lineWidth = 1; g2.stroke();
+  }
+  const rec = { cv, ox: w / 2, oy: cy2 };      // oy = 环心，绘制时对到 (t.x, t.y+7)
+  RING_SPR.set(key, rec);
+  return rec;
 }
 
 function towerLevelRing(t, radius) {
   const lv = t.level;
-  if (lv < 2) return;
+  if (lv < 2 || !Q(2)) return;
   const def = tdef(t);
   const col = lv >= 4 ? (def.accent || '#ff9ad5') : (lv === 3 ? '#ffce6b' : '#a8bdd4');
-  const cx = t.x, cy = t.y + 7;
-  const rx = radius * .96, ry = radius * .62;
-  ctx.save();
-  // 贴图炮塔本身就有底座，不再叠石台，避免大黑盘盖住塔
-  const spriteTower = !!def.sprTower;
-  // 石质底座：2 级钢灰 / 3 级黄铜 / 4 级分支色
-  const g2 = ctx.createRadialGradient(cx, cy - ry * .55, 2, cx, cy, Math.max(rx, ry));
-  if (lv >= 4) { g2.addColorStop(0, 'rgba(46,38,58,.96)'); g2.addColorStop(1, 'rgba(16,12,24,.92)'); }
-  else if (lv === 3) { g2.addColorStop(0, 'rgba(80,62,26,.96)'); g2.addColorStop(1, 'rgba(28,20,8,.92)'); }
-  else { g2.addColorStop(0, 'rgba(56,62,74,.96)'); g2.addColorStop(1, 'rgba(18,22,28,.92)'); }
-  if (!spriteTower) {
-    ctx.beginPath(); ctx.ellipse(cx, cy, rx, ry, 0, 0, 6.283);
-    ctx.fillStyle = g2; ctx.fill();
-    ctx.globalAlpha = lv >= 4 ? .95 : .82;
-    ctx.strokeStyle = col; ctx.lineWidth = lv >= 4 ? 2.6 : (lv === 3 ? 2.1 : 1.5);
-    ctx.stroke();
-    if (lv >= 3) {
-      ctx.globalAlpha *= .5; ctx.lineWidth = 1;
-      ctx.beginPath(); ctx.ellipse(cx, cy - 1, rx * .74, ry * .7, 0, 0, 6.283); ctx.stroke();
-    }
-  } else {
-    // 只在脚下压一点暗影，让等级星读得清
-    ctx.globalAlpha = .38;
-    ctx.beginPath(); ctx.ellipse(cx, cy + 8, rx * .62, ry * .46, 0, 0, 6.283);
-    ctx.fillStyle = 'rgba(10,14,10,.9)'; ctx.fill();
-  }
-  // 等级星：银 1 / 金 2 / 分支色 3
-  const n = lv - 1, gap = 9, sy = cy + ry + 7;
-  ctx.globalAlpha = 1;
-  for (let i = 0; i < n; i++) {
-    const sx = cx + (i - (n - 1) / 2) * gap;
-    starPath(sx, sy, 4.2);
-    ctx.fillStyle = col; ctx.fill();
-    ctx.strokeStyle = 'rgba(30,20,4,.65)'; ctx.lineWidth = 1; ctx.stroke();
-  }
-  ctx.restore();
+  const spr = ringSprite(lv, col, radius, !!def.sprTower);
+  ctx.drawImage(spr.cv, t.x - spr.ox, t.y + 7 - spr.oy);
 }
 
 function drawL4Aura(t) {
@@ -3253,12 +3374,14 @@ function drawSpriteEnemy(e, ang) {
     // 侧身贴图：整辆按行进方向转，避免上下走时车头朝向不对
     const s2 = SPR_META[key];
     if (s2 && ATLAS.complete && ATLAS.naturalWidth) {
-      ctx.save();
-      ctx.translate(e.x + jit, e.y + sus);
-      ctx.rotate(ang);
-      if (e.hit > 0) { ctx.globalCompositeOperation = 'lighter'; }
-      ctx.drawImage(ATLAS, s2.x, s2.y, s2.w, s2.h, -z.w / 2 * 0.8, -z.h / 2 * 0.8, z.w * 0.8, z.h * 0.8);
-      ctx.restore();
+      const rp = rotSpr(sprTile(key), z.w * 0.8, z.h * 0.8, ang);
+      const rx = e.x + jit - rp.side / 2, ry = e.y + sus - rp.side / 2;
+      ctx.drawImage(rp.cv, rx, ry, rp.side, rp.side);
+      if (e.hit > 0) {
+        ctx.save(); ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha = .55;
+        ctx.drawImage(rp.cv, rx, ry, rp.side, rp.side);
+        ctx.restore();
+      }
     }
   } else drawE({ flip });
   if (e.slowT > 0) {
@@ -3293,7 +3416,8 @@ function drawSpriteEnemy(e, ang) {
   }
   e._barY = foot - bob - z.h - 6;
   e._barW = Math.max(20, Math.min(46, z.w * .78));
-  if (!e.boss) drawEnemyHp(e);   // Boss 只显示顶部血条
+  // 满血且没护甲/护盾时血条没信息量，直接跳过（一屏 100+ 只时省掉 3 次路径绘制/只）
+  drawEnemyHp(e);
 }
 
 function drawSoldier(e) {
@@ -3659,6 +3783,29 @@ function drawGoo() {
   }
 }
 
+/* 火舌渐变缓存（v1.0.45）：渐变坐标是局部空间，长度按 4px 分档即可复用 */
+const CONE_GRAD = new Map();
+function coneGrad(g, len, which) {
+  const L = Math.max(8, Math.round(len / 4) * 4);
+  const key = which + '|' + L;
+  let gr = CONE_GRAD.get(key);
+  if (gr) return gr;
+  gr = which === 0 ? g.createLinearGradient(0, 0, L, 0) : g.createLinearGradient(0, 0, L * .82, 0);
+  if (which === 0) {
+    gr.addColorStop(0, '#ffb43c');
+    gr.addColorStop(.28, '#ff8a24');
+    gr.addColorStop(.66, 'rgba(214,62,16,.72)');
+    gr.addColorStop(1, 'rgba(120,24,6,0)');
+  } else {
+    gr.addColorStop(0, '#ffdf8c');
+    gr.addColorStop(.34, 'rgba(255,190,84,.9)');
+    gr.addColorStop(1, 'rgba(255,150,40,0)');
+  }
+  if (CONE_GRAD.size > 160) CONE_GRAD.clear();
+  CONE_GRAD.set(key, gr);
+  return gr;
+}
+
 function drawFx() {
   for (const f of G.fx) {
     const a = Math.max(0, f.life / f.max);
@@ -3671,12 +3818,19 @@ function drawFx() {
       ctx.fillStyle = f.color || 'rgba(70,62,52,1)';
       ctx.beginPath(); ctx.arc(f.x, f.y, f.size * (1.6 - a * .9), 0, 6.283); ctx.fill();
     } else if (f.type === 'debris') {
-      ctx.save();
+      // 旋转矩形改成四点路径（v1.0.45）：避免 rotate 走逐像素重采样，碎屑一多就是几十毫秒
       ctx.globalAlpha = a;
-      ctx.translate(f.x, f.y); ctx.rotate(f.rot || 0);
       ctx.fillStyle = f.color;
-      ctx.fillRect(-f.size, -f.size * .5, f.size * 2, f.size);
-      ctx.restore();
+      const ro = f.rot || 0, co = Math.cos(ro), si = Math.sin(ro);
+      const hx = f.size, hy = f.size * .5;
+      const px1 = -hx * co + hy * si, py1 = -hx * si - hy * co;   // 左上
+      const px2 = hx * co + hy * si, py2 = hx * si - hy * co;     // 右上
+      const px3 = hx * co - hy * si, py3 = hx * si + hy * co;     // 右下
+      const px4 = -hx * co - hy * si, py4 = -hx * si + hy * co;   // 左下
+      ctx.beginPath();
+      ctx.moveTo(f.x + px1, f.y + py1); ctx.lineTo(f.x + px2, f.y + py2);
+      ctx.lineTo(f.x + px3, f.y + py3); ctx.lineTo(f.x + px4, f.y + py4);
+      ctx.closePath(); ctx.fill();
     } else if (f.type === 'ring') {
       ctx.globalAlpha = a * .9;
       ctx.strokeStyle = f.color; ctx.lineWidth = 2 + a * 5;
@@ -3697,12 +3851,7 @@ function drawFx() {
       ctx.globalAlpha = a * .85;
       ctx.globalCompositeOperation = 'lighter';
       const rad = f.size * (0.35 + p * .6);
-      const grd = ctx.createRadialGradient(f.x, f.y, 1, f.x, f.y, rad);
-      grd.addColorStop(0, 'rgba(255,236,180,' + (.55 * a) + ')');
-      grd.addColorStop(.4, f.color);
-      grd.addColorStop(1, 'rgba(255,80,20,0)');
-      ctx.fillStyle = grd;
-      ctx.beginPath(); ctx.arc(f.x, f.y, rad, 0, 6.283); ctx.fill();
+      glowSpot(ctx, f.x, f.y, rad, '255,150,60', a * .8);
       ctx.restore();
     } else if (f.type === 'tracer') {
       // 曳光弹道：外层柔光 + 亮芯 + 弹头亮点，70ms 内由亮到散
@@ -3758,7 +3907,7 @@ function drawFx() {
       // 火焰：带湍流边缘的连续火舌（外焰 + 内焰 + 火星）
       ctx.save();
       ctx.translate(f.x, f.y); ctx.rotate(f.a);
-      const tt = G.time, len = f.len, N = 18;
+      const tt = G.time, len = f.len, N = Q(2) ? 18 : 10;
       const edge = (u, sgn) => {
         const w = (8.4 * (1 - u * .62) + .9);
         const turb = Math.sin(tt * 16 + u * 11 + sgn * 1.7) * (0.9 + u * 3.6)
@@ -3770,26 +3919,17 @@ function drawFx() {
       for (let i = 1; i <= N; i++) { const u = i / N; outer.lineTo(u * len, edge(u, -1)); }
       for (let i = N; i >= 0; i--) { const u = i / N; outer.lineTo(u * len, edge(u, 1)); }
       outer.closePath();
-      const g1 = ctx.createLinearGradient(0, 0, len, 0);
-      g1.addColorStop(0, '#ffb43c');
-      g1.addColorStop(.28, '#ff8a24');
-      g1.addColorStop(.66, 'rgba(214,62,16,.72)');
-      g1.addColorStop(1, 'rgba(120,24,6,0)');
       ctx.globalAlpha = Math.min(1, a * 1.1);
-      ctx.fillStyle = g1; ctx.fill(outer);
+      ctx.fillStyle = coneGrad(ctx, len, 0); ctx.fill(outer);
       const inner = new Path2D();
       inner.moveTo(0, 0);
       for (let i = 1; i <= N; i++) { const u = i / N; inner.lineTo(u * len * .62, edge(u * 1.15, -1) * .46 * (1 - u * .5)); }
       for (let i = N; i >= 0; i--) { const u = i / N; inner.lineTo(u * len * .62, edge(u * 1.15, 1) * .46 * (1 - u * .5)); }
       inner.closePath();
-      const g2 = ctx.createLinearGradient(0, 0, len * .82, 0);
-      g2.addColorStop(0, '#ffdf8c');
-      g2.addColorStop(.34, 'rgba(255,190,84,.9)');
-      g2.addColorStop(1, 'rgba(255,150,40,0)');
       ctx.globalAlpha = Math.min(1, a * .95);
-      ctx.fillStyle = g2; ctx.fill(inner);
+      ctx.fillStyle = coneGrad(ctx, len, 1); ctx.fill(inner);
       // 火星
-      for (let i = 0; i < 7; i++) {
+      for (let i = 0, sn = Q(2) ? 7 : 3; i < sn; i++) {
         const u = (i * .19 + (tt * 3.4 + i * .43) % 1) % 1;
         ctx.globalAlpha = a * (1 - u) * .9;
         ctx.fillStyle = i % 2 ? '#ffdb8a' : '#ff8434';
@@ -4003,18 +4143,9 @@ function draw() {
     ctx.translate((Math.random() - .5) * 11 * G.shake, (Math.random() - .5) * 11 * G.shake);
   }
 
-  ctx.drawImage(groundCanvas, 0, 0, W, H);
-  ctx.drawImage(obstacleCanvas, 0, 0, W, H);
-
   if (towersMoved()) { paintRoad(); paintTowerShadows(); }
-  ctx.drawImage(roadCanvas, 0, 0, W, H);
-  ctx.drawImage(shadowCanvas, 0, 0, W, H);
-
-  if (G.showGrid) {
-    ctx.strokeStyle = 'rgba(232,255,200,.11)'; ctx.lineWidth = 1;
-    for (let c = 1; c < COLS; c++) { ctx.beginPath(); ctx.moveTo(c * TILE, 0); ctx.lineTo(c * TILE, H); ctx.stroke(); }
-    for (let r = 1; r < ROWS; r++) { ctx.beginPath(); ctx.moveTo(0, r * TILE); ctx.lineTo(W, r * TILE); ctx.stroke(); }
-  }
+  if (BASE_DIRTY || BASE_GRID !== !!G.showGrid) paintBase();
+  ctx.drawImage(baseCanvas, 0, 0, W, H);
 
   drawGates();
   drawPlaceGhost();
@@ -4086,6 +4217,7 @@ let last = performance.now();
 function loop(now) {
   const raw = Math.min(0.05, (now - last) / 1000);
   last = now;
+  tickQuality(raw);   // 用真实帧间隔（含绘制耗时）判断画质档位
   const ovShown = !!(overlay && overlay.style.display !== 'none');
   let steps = (!G.started || G.paused || G.over || ovShown) ? 0 : G.speed;
   // 命中定格：重击瞬间冻结逻辑 40~120ms，画面照常绘制 —— 打击感有一半来自这一“顿”
@@ -4102,7 +4234,8 @@ function loop(now) {
   if (G.banner) { G.banner.life -= raw; if (G.banner.life <= 0) G.banner = null; }
   if (G.shake > 0) G.shake = Math.max(0, G.shake - raw * 2);
   updateFx(sdt);
-  if (G.fx.length > 240) G.fx.splice(0, G.fx.length - 240);
+  const fxC = Q(2) ? 240 : (Q(1) ? 150 : 90);
+  if (G.fx.length > fxC) G.fx.splice(0, G.fx.length - fxC);
   if (G.floats.length > 120) G.floats.splice(0, G.floats.length - 120);
   if (G.shots.length > 400) G.shots.splice(0, G.shots.length - 400);
   if ((G._skT = (G._skT || 0) + raw) > 0.25) { G._skT = 0; updateSkillBar(); }
@@ -6315,7 +6448,7 @@ function paintToggle(id, name, on) {
   b.setAttribute('aria-pressed', on ? 'true' : 'false');
 }
 document.getElementById('btnGrid').addEventListener('click', () => {
-  G.showGrid = !G.showGrid;
+  G.showGrid = !G.showGrid; BASE_DIRTY = true;
   paintToggle('btnGrid', '网格', G.showGrid);
 });
 document.getElementById('btnSound').addEventListener('click', () => {
