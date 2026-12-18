@@ -831,7 +831,19 @@ function sprTile(key) {
   if (!m || !img || !img.complete || !img.naturalWidth) return null;
   const cv = document.createElement('canvas');
   cv.width = m.w; cv.height = m.h;
-  cv.getContext('2d').drawImage(img, m.x, m.y, m.w, m.h, 0, 0, m.w, m.h);
+  const g2 = cv.getContext('2d');
+  g2.drawImage(img, m.x, m.y, m.w, m.h, 0, 0, m.w, m.h);
+  // 图集个别帧（buggy 系列）底部烘了一条白色残影，抠掉最底 5 行里的浅白像素，轮胎是深色不受影响
+  if (m.h > 12 && m.w > 12) {
+    const bh = Math.min(9, m.h);
+    const d = g2.getImageData(0, m.h - bh, m.w, bh);
+    const px = d.data;
+    for (let i = 0; i < px.length; i += 4) {
+      const lum = (px[i] + px[i + 1] + px[i + 2]) / 3;
+      if (lum > 140 && Math.abs(px[i] - px[i + 2]) < 45) px[i + 3] = 0;   // 近中性浅色 = 残影
+    }
+    g2.putImageData(d, 0, m.h - bh);
+  }
   SPR_TILE.set(key, cv);
   return cv;
 }
@@ -893,7 +905,7 @@ function drawSpriteFoot(key, cx, footY, mul, opt) {
 const ROT_SPR = new Map();
 let ROT_ID = 0;
 function rotSpr(tile, w, h, ang) {
-  const bucket = ((Math.round(ang / (Math.PI / 8)) % 16) + 16) % 16;
+  const bucket = ((Math.round(ang / (Math.PI / 16)) % 32) + 32) % 32;
   const key = (tile.__id || (tile.__id = ++ROT_ID)) + '|' + bucket + '|' + Math.round(w) + '|' + Math.round(h);
   const hit = ROT_SPR.get(key);
   if (hit) return hit;
@@ -904,10 +916,10 @@ function rotSpr(tile, w, h, ang) {
   const g = cv.getContext('2d');
   g.setTransform(DPR, 0, 0, DPR, 0, 0);
   g.translate(side / 2, side / 2);
-  g.rotate(bucket * Math.PI / 8);
+  g.rotate(bucket * Math.PI / 16);
   g.drawImage(tile, -dw / 2, -dh / 2, dw, dh);
   const rec = { cv, side };
-  if (ROT_SPR.size > 400) ROT_SPR.clear();
+  if (ROT_SPR.size > 560) ROT_SPR.clear();
   ROT_SPR.set(key, rec);
   return rec;
 }
@@ -2436,8 +2448,12 @@ baseCanvas.width = W * DPR; baseCanvas.height = H * DPR;
 let BASE_DIRTY = true, BASE_GRID = null;
 /* 自适应画质（v1.0.45）：按实测帧耗时在 3 档间自动升降，保住帧率优先于保住装饰层。
    2 = 全开；1 = 省软影 / 等级环 / 进化光晕；0 = 再省粒子与血条。 */
-function Q(n) { return (G.q === undefined ? 2 : G.q) >= n; }
+function Q(n) {
+  if (!CFG.perf) return true;                 // 默认全画质：不自动降级
+  return (G.q === undefined ? 2 : G.q) >= n;
+}
 function tickQuality(ft) {
+  if (!CFG.perf) { G.q = 2; return; }          // 手动开了「性能优先」才升降档
   G.qt = G.qt ? G.qt * .88 + ft * .12 : ft;
   if (G.qt > 26) { G.qd = (G.qd || 0) + 1; G.qu = 0; }
   else if (G.qt < 13) { G.qu = (G.qu || 0) + 1; G.qd = 0; }
@@ -2630,8 +2646,9 @@ function glowSpr(r, rgb) {
   const hit = GLOW_SPR.get(key);
   if (hit) return hit;
   const cv = document.createElement('canvas');
-  cv.width = cv.height = rr2 * 2;
+  cv.width = cv.height = Math.ceil(rr2 * 2 * DPR);
   const g2 = cv.getContext('2d');
+  g2.setTransform(DPR, 0, 0, DPR, 0, 0);
   const grd = g2.createRadialGradient(rr2, rr2, 0, rr2, rr2, rr2);
   grd.addColorStop(0, 'rgba(' + rgb + ',1)');
   grd.addColorStop(.45, 'rgba(' + rgb + ',.45)');
@@ -2644,7 +2661,8 @@ function glowSpr(r, rgb) {
 function glowSpot(g, x, y, r, rgb, a) {
   const spr = glowSpr(r, rgb);
   g.save(); g.globalCompositeOperation = 'lighter'; g.globalAlpha = a;
-  g.drawImage(spr, x - spr.width / 2, y - spr.height / 2, spr.width, spr.height);
+  const dw = spr.width / DPR, dh = spr.height / DPR;
+  g.drawImage(spr, x - dw / 2, y - dh / 2, dw, dh);
   g.restore();
 }
 
@@ -3049,8 +3067,9 @@ function ringSprite(lv, col, radius, shadowOnly) {
   const rx = r * .96, ry = r * .62;
   const pad = 6, w = Math.ceil(rx * 2) + pad * 2, h = Math.ceil(ry * 2) + pad * 2 + 16;
   const cv = document.createElement('canvas');
-  cv.width = w; cv.height = h;
+  cv.width = Math.ceil(w * DPR); cv.height = Math.ceil(h * DPR);
   const g2 = cv.getContext('2d');
+  g2.setTransform(DPR, 0, 0, DPR, 0, 0);
   const cx2 = w / 2, cy2 = pad + ry;
   if (shadowOnly) {
     // 贴图炮塔自带底座：只在脚下压一点暗影，让等级星读得清
@@ -3086,7 +3105,7 @@ function ringSprite(lv, col, radius, shadowOnly) {
     g2.fillStyle = col; g2.fill();
     g2.strokeStyle = 'rgba(30,20,4,.65)'; g2.lineWidth = 1; g2.stroke();
   }
-  const rec = { cv, ox: w / 2, oy: cy2 };      // oy = 环心，绘制时对到 (t.x, t.y+7)
+  const rec = { cv, ox: w / 2, oy: cy2, dw: w, dh: h };   // oy = 环心，绘制时对到 (t.x, t.y+7)
   RING_SPR.set(key, rec);
   return rec;
 }
@@ -3097,7 +3116,7 @@ function towerLevelRing(t, radius) {
   const def = tdef(t);
   const col = lv >= 4 ? (def.accent || '#ff9ad5') : (lv === 3 ? '#ffce6b' : '#a8bdd4');
   const spr = ringSprite(lv, col, radius, !!def.sprTower);
-  ctx.drawImage(spr.cv, t.x - spr.ox, t.y + 7 - spr.oy);
+  ctx.drawImage(spr.cv, t.x - spr.ox, t.y + 7 - spr.oy, spr.dw, spr.dh);
 }
 
 function drawL4Aura(t) {
@@ -6046,6 +6065,7 @@ function showOverlay(kind) {
       '<div class="setrow"><span>音乐</span><input id="cMusic" type="range" min="0" max="100" value="' + Math.round(CFG.music * 100) + '"><em id="cMusicV">' + Math.round(CFG.music * 100) + '</em></div>' +
       '<div class="setrow"><span>音效</span><input id="cSfx" type="range" min="0" max="100" value="' + Math.round(CFG.sfx * 100) + '"><em id="cSfxV">' + Math.round(CFG.sfx * 100) + '</em></div>' +
       '<div class="setrow"><span>粒子</span><button class="switch ' + (CFG.particles ? 'on' : '') + '" id="cPar">' + (CFG.particles ? '开' : '关') + '</button><em style="width:auto">爆炸与火花特效</em></div>' +
+      '<div class="setrow"><span>性能</span><button class="switch ' + (CFG.perf ? 'on' : '') + '" id="cPerf">' + (CFG.perf ? '性能' : '画质') + '</button><em style="width:auto">画质 = 全部效果；性能 = 卡时自动省软影/等级环/粒子（帧率更稳）</em></div>' +
       '<div class="setrow"><span>音色</span><button class="switch ' + (CFG.smp !== 0 ? 'on' : '') + '" id="cSmp">' + (CFG.smp !== 0 ? '采样' : '合成') + '</button><em style="width:auto">枪炮用录音样本（更真实）；关掉回合成音</em></div>' +
       '<div class="setrow"><span>屏幕</span><button class="switch" id="cFs">全屏横屏</button><button class="switch" id="cFsExit">退出全屏</button><em style="width:auto">iPhone 点「分享 → 添加到主屏幕」，从图标打开即全屏</em></div>' +
       '<div class="setrow"><span>账号</span><button class="switch" id="cAcct">' + (acctOn() ? '个人设置' : '登录 / 注册') + '</button><em style="width:auto">' + (acctOn() ? hallEsc(acctNick()) + ' · 改密码、资料、存档同步' : '登录后云端存档、成绩自动上榜') + '</em></div>' +
@@ -6060,6 +6080,13 @@ function showOverlay(kind) {
       e.target.classList.toggle('on', CFG.smp !== 0);
       e.target.textContent = CFG.smp !== 0 ? '采样' : '合成';
       sfx('click');
+    };
+    document.getElementById('cPerf').onclick = (e) => {
+      CFG.perf = CFG.perf ? 0 : 1; saveCfg();
+      if (!CFG.perf) G.q = 2;
+      e.target.classList.toggle('on', !!CFG.perf);
+      e.target.textContent = CFG.perf ? '性能' : '画质';
+      sfx('click'); draw();
     };
     document.getElementById('cPar').onclick = (e) => {
       CFG.particles = !CFG.particles; saveCfg(); applyCfg();
@@ -6813,7 +6840,7 @@ function sfx(kind, size) {
    设置（本地保存）
    ========================================================= */
 const CFG_KEY = 'fr.cfg.v1';
-let CFG = { music: 0.55, sfx: 0.85, particles: true, smp: 1 };   // api 不预置：没配就按「官方默认 / 自托管同端口」走
+let CFG = { music: 0.55, sfx: 0.85, particles: true, smp: 1, perf: 0 };   // api 不预置：没配就按「官方默认 / 自托管同端口」走
 try { Object.assign(CFG, JSON.parse(localStorage.getItem(CFG_KEY) || '{}') || {}); } catch (e) {}
 function saveCfg() { try { localStorage.setItem(CFG_KEY, JSON.stringify(CFG)); } catch (e) {} }
 function applyCfg() {
