@@ -919,7 +919,7 @@ function rotSpr(tile, w, h, ang) {
   g.rotate(bucket * Math.PI / 16);
   g.drawImage(tile, -dw / 2, -dh / 2, dw, dh);
   const rec = { cv, side };
-  if (ROT_SPR.size > 560) ROT_SPR.clear();
+  if (ROT_SPR.size > 200) ROT_SPR.clear();   // 上限 200 张 ≈ 最坏 26MB，超出整体清空重建（单张重建成本 = 一次旋转绘制）
   ROT_SPR.set(key, rec);
   return rec;
 }
