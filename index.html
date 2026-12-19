@@ -209,6 +209,10 @@
   #shareBox .sbr button.pri{color:#2b1806;background:linear-gradient(180deg,#ffd166,#f0a72e);border-color:#ffdf95;font-weight:800;}
   .rpcv{margin:8px 0 10px;border-radius:12px;overflow:hidden;border:1px solid #38424f;}
   .rpcv canvas{display:block;width:100%;height:auto;}
+  .rpshot{margin:-2px 0 10px;border-radius:12px;overflow:hidden;border:1px solid #38424f;background:#12161b;}
+  .rpshot img{display:block;width:100%;height:auto;}
+  .rpshot .none{padding:12px;text-align:center;color:#8b95a3;font-size:12px;}
+  .rpshot .cap{padding:5px 9px;font-size:11px;color:#8b95a3;background:rgba(0,0,0,.28);}
   .rpbar{display:flex;align-items:center;gap:10px;margin:2px 0 8px;}
   .rpbar input[type=range]{flex:1;accent-color:#ee7d1e;}
   .halltabs{display:flex;align-items:center;gap:8px;margin:2px 0 10px;flex-wrap:wrap;}
@@ -683,7 +687,7 @@
    纯原生 Canvas 2D + 无第三方依赖，单文件可运行
    ========================================================= */
 /* 版本号：发版脚本 deploy/release.sh 只改这一行，页面、/api/version、后台都读它 */
-const GAME_VER = '1.0.54';
+const GAME_VER = '1.0.55';
 const TILE = 48, COLS = 20, ROWS = 12;
 const W = COLS * TILE, H = ROWS * TILE;
 const GATE = { c: COLS - 1, r: 6 };
@@ -1695,14 +1699,39 @@ function endWave() {
    —— 这是快照回放，不是逐帧重演（不重放子弹与怪物走位），用来复盘布局怎么一步步长出来的
    ========================================================= */
 const REPLAY_KEY = 'fr.replay.v1';
+/* v1.0.55：每帧额外存一张 320×192 的实拍缩略图（JPEG q0.5，约 10~16KB），
+   回放页在示意图下面显示同一时刻的真实画面，能看出塔长什么样、怪在哪。 */
+let _shotCv = null;
+function replayShot() {
+  try {
+    if (typeof cv === 'undefined' || !cv || !cv.width) return '';
+    if (!_shotCv) { _shotCv = document.createElement('canvas'); _shotCv.width = 480; _shotCv.height = 288; }
+    const c = _shotCv.getContext('2d');
+    c.setTransform(1, 0, 0, 1, 0, 0);
+    c.imageSmoothingEnabled = true;
+    c.imageSmoothingQuality = 'high';
+    c.drawImage(cv, 0, 0, cv.width, cv.height, 0, 0, 480, 288);
+    return _shotCv.toDataURL('image/jpeg', 0.55);
+  } catch (e) { return ''; }
+}
 function replaySnap(tag) {
   if (!G || G.over && tag !== '失守' && tag !== '通关') return;
   if (!G.replay) G.replay = [];
   const p = [];
   try { for (const k of pathCells()) { const a = k.split(','); p.push([+a[0], +a[1]]); } } catch (e) {}
   const tw = G.towers.map(t => [t.c, t.r, Math.max(0, TOWER_ORDER.indexOf(t.key)), t.level | 0]);
-  G.replay.push({ w: G.wave, l: G.lives, m: Math.round(G.money), s: Math.round(G.score),
-    t: Math.round((G.playT || 0) * 10) / 10, tag: tag || '', p, tw });
+  const fr = { w: G.wave, l: G.lives, m: Math.round(G.money), s: Math.round(G.score),
+    t: Math.round((G.playT || 0) * 10) / 10, tag: tag || '', p, tw };
+  const shot = replayShot();
+  if (shot && (G.hurt || 0) <= 0.06 && tag !== '开局') fr.img = shot;
+  G.replay.push(fr);
+  /* 开局帧：画布可能还是上一局/菜单，等第一帧画完再补拍；
+     刚漏怪时（受击红晕 G.hurt > 0.06）等红晕淡掉再拍，否则整张图泛红。 */
+  if (!fr.img) setTimeout(() => {
+    try {
+      if (G.replay && G.replay.indexOf(fr) >= 0) { const s = replayShot(); if (s) { fr.img = s; replaySave(); } }
+    } catch (e) {}
+  }, tag === '开局' ? 200 : 280);
   if (G.replay.length > 130) G.replay.shift();
   replaySave();
 }
@@ -1711,8 +1740,12 @@ function replaySave() {
     const meta = { map: G.map, diff: G.diff, mode: G.mode, mut: G.mut, daily: G.daily || null, date: Date.now(),
       total: G.totalWaves || 0, result: G.over ? (G.lives > 0 ? '通关' : '失守') : '进行中' };
     let str = JSON.stringify({ meta, frames: G.replay });
-    while (str.length > 2.2e6 && G.replay.length > 8) { G.replay.shift(); str = JSON.stringify({ meta, frames: G.replay }); }
+    while (str.length > 2.0e6 && G.replay.length > 8) { G.replay.shift(); str = JSON.stringify({ meta, frames: G.replay }); }
     lsSet(REPLAY_KEY, str);
+    if (lsGet(REPLAY_KEY) !== str && G.replay.length > 8) {     // 配额满了：只留最近 8 帧再试一次
+      while (G.replay.length > 8) G.replay.shift();
+      lsSet(REPLAY_KEY, JSON.stringify({ meta, frames: G.replay }));
+    }
   } catch (e) {}
 }
 function replayLoad() {
@@ -5661,11 +5694,12 @@ function showOverlay(kind) {
         + (meta.daily ? ' · 每日挑战 ' + meta.daily : '')
         + ' · 共 <b>' + frames.length + '</b> 帧' + (meta.result ? ' · ' + meta.result : '') + '</p>' +
       '<div class="rpcv"><canvas id="rpCv"></canvas></div>' +
+      '<div class="rpshot" id="rpShotBox"></div>' +
       '<div class="rpbar"><button class="btn" id="rpPrev">上一波</button>' +
         '<input id="rpRange" type="range" min="0" max="' + (frames.length - 1) + '" value="' + (frames.length - 1) + '">' +
         '<button class="btn" id="rpNext">下一波</button></div>' +
       '<p class="hallnote" id="rpInfo"></p>' +
-      '<p class="hallnote">这是「战报快照」：每波结束时记一次塔布局与经济，不是逐帧重演（不复现子弹轨迹和怪物走位）。</p>' +
+      '<p class="hallnote">上面第一张是「塔布局示意图」（路径 + 塔的颜色块 + 等级），第二张是<b>同一时刻的真实画面缩略图</b>（480×288，有压缩，放大后略糊属于正常）。不逐帧重演，不复现子弹轨迹和怪物走位。</p>' +
       '<div class="go"><button class="big" id="rpBack">返回</button></div>';
     const cvv = document.getElementById('rpCv');
     const rng2 = document.getElementById('rpRange');
@@ -5677,6 +5711,12 @@ function showOverlay(kind) {
       const head = fr.tag === '开局' ? '开局（第 1 波前）' : fr.tag === '失守' ? ('第 ' + fr.w + ' 波失守') : fr.tag === '通关' ? ('第 ' + fr.w + ' 波通关') : ('第 ' + fr.w + ' 波结束');
       document.getElementById('rpInfo').textContent = head + ' · 生命 ' + fr.l + ' · $' + fr.m + ' · 分 ' + fr.s + ' · ' + fr.t + 's'
         + ' · 塔 ' + ((fr.tw && fr.tw.length) || 0) + ' 座';
+      const box = document.getElementById('rpShotBox');
+      if (box) {
+        box.innerHTML = fr.img
+          ? '<img src="' + fr.img + '" alt="实拍"><div class="cap">实拍 · ' + (fr.tag === '开局' ? '开局画面' : '第 ' + fr.w + ' 波结束时画面') + '</div>'
+          : '<div class="none">这一帧没有实拍（v1.0.55 之前的旧战报，或抓图失败）</div>';
+      }
       rng2.value = cur;
     };
     rng2.oninput = () => { cur = +rng2.value | 0; paint(); };
