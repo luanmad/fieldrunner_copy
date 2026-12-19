@@ -55,8 +55,11 @@
 <body>
 <div class="wrap">
   <h1>坚守阵地 · 管理后台 <span>ADMIN</span></h1>
-  <p class="hint">榜单数据存在服务器 SQLite 里，所有玩家看到的是同一份。密码错 5 次后必须用邮箱验证码登录。</p>
-  <p class="hint" id="verLine">版本：读取中…</p>
+  <!-- v1.0.62：依赖版本 / 数据库这类信息登录后才显示，未登录只看到登录框 -->
+  <div id="headInfo" class="hide">
+    <p class="hint">榜单数据存在服务器 SQLite 里，所有玩家看到的是同一份。密码错 5 次后必须用邮箱验证码登录。</p>
+    <p class="hint" id="verLine">版本：读取中…</p>
+  </div>
 
   <!-- 登录 -->
   <div class="card" id="loginCard">
@@ -519,6 +522,7 @@ $('btnCfgDefAll').onclick = () => resetCfg('all', '全部参数');
 function showPanel(on) {
   $('loginCard').classList.toggle('hide', on);
   $('panel').classList.toggle('hide', !on);
+  const hi = $('headInfo'); if (hi) hi.classList.toggle('hide', !on);   // 版本/数据说明仅登录后可见
   if (on) { loadList(); loadMail(); loadUsers(); loadSys(); loadAccount(); loadEvents(); loadCfg(); }
 }
 
