@@ -731,7 +731,7 @@
    纯原生 Canvas 2D + 无第三方依赖，单文件可运行
    ========================================================= */
 /* 版本号：发版脚本 deploy/release.sh 只改这一行，页面、/api/version、后台都读它 */
-const GAME_VER = '1.0.72';
+const GAME_VER = '1.0.73';
 const TILE = 48, COLS = 20, ROWS = 12;
 const W = COLS * TILE, H = ROWS * TILE;
 const GATE = { c: COLS - 1, r: 6 };
@@ -5377,7 +5377,7 @@ function hallFiltOn() { return !!(HALL_DIFF || HALL_BOARD || HALL_MUT); }
 /* v1.0.70：PK 榜按「难度」+「模式/挑战」分别排行，两个维度都可再叠榜范围（总榜/周榜/今日） */
 let HALL_DIFF = '', HALL_BOARD = '', HALL_MUT = '', HALL_HELP = false;
 const HALL_DIFFS = [['', '全部'], ['easy', '简单'], ['normal', '普通'], ['hard', '困难']];
-const HALL_BOARDS = [['', '全部'], ['classic', '经典'], ['hundred', '百关'], ['endless', '无尽'], ['challenge', '挑战·原版']];
+const HALL_BOARDS = [['', '全部'], ['classic', '经典'], ['hundred', '百关'], ['endless', '无尽'], ['challenge', '挑战原版']];
 function hallSel(attr, label, list, cur) {
   return '<select class="hsel' + (cur ? ' on' : '') + '" data-' + attr + ' aria-label="' + label + '">' +
     list.map(it => '<option value="' + it[0] + '"' + (cur === it[0] ? ' selected' : '') + '>' + label + ' · ' + it[1] + '</option>').join('') +
@@ -6142,9 +6142,11 @@ function showOverlay(kind) {
     if (fOn && online && !HALL_FILT) {
       hallPullFilter().then(ok => { if (ok && curOv === 'hall') showOverlay('hall'); });
     }
-    const src = fOn ? (HALL_FILT || [])
-              : isWeek ? (HALL_WEEK || []) : isDaily ? (HALL_DAILY || []) : all;
-    const top = hallFiltLocal(src).slice(0, 10);
+    /* 有筛选且已拿到服务器分组数据 → 用服务器那份；否则（离线 / 请求还没回来）退回本地池自己筛 */
+    const localSrc = isWeek ? (HALL_WEEK || []) : isDaily ? (HALL_DAILY || []) : all;
+    const src = (fOn && HALL_FILT) ? HALL_FILT : localSrc;
+    const pool = hallFiltLocal(src);
+    const top = pool.slice(0, 10);
     const dn = (k) => (DIFFS[k] ? DIFFS[k].name : k);
     const bn = (k) => (MODES[k] ? MODES[k].name : k);
     ovcard.innerHTML =
@@ -6162,7 +6164,7 @@ function showOverlay(kind) {
         hallSel('sb', '模式', HALL_BOARDS, HALL_BOARD) +
         hallSel('sm', '挑战', HALL_MUTS, HALL_MUT) +
       '</div>' +
-      '<div class="hcurline"><span>' + (HALL_DIFF ? dn(HALL_DIFF) : '全部难度') + ' · ' + (HALL_BOARD ? bn(HALL_BOARD) : '全部模式')
+      '<div class="hcurline"><span>' + (HALL_DIFF ? dn(HALL_DIFF) : '全部难度') + ' · ' + (HALL_BOARD ? String(bn(HALL_BOARD)).replace(/[ ·]+/g, '') : '全部模式')
         + ' · ' + (HALL_MUT ? (MUTS[HALL_MUT] ? MUTS[HALL_MUT].name : HALL_MUT) : '全部挑战') + '</span>' +
         '<button class="hhtog' + (HALL_HELP ? ' on' : '') + '" id="hallHelpBtn">' + (HALL_HELP ? '收起 ▴' : '排行说明 ▾') + '</button></div>' +
       '<div class="hhelp" id="hallHelpBox"' + (HALL_HELP ? '' : ' style="display:none"') + '><p>当前：<b>' + (HALL_DIFF ? dn(HALL_DIFF) : '全部难度') + ' · ' + (HALL_BOARD ? bn(HALL_BOARD) : '全部模式')
@@ -6172,7 +6174,7 @@ function showOverlay(kind) {
       '<div class="mysub">我的排行 <span>难度 + 挑战</span></div>' +
       '<div id="myRankBox"><p class="hallnote">正在读取…</p></div>' +
       '<p class="hallnote">' + (online ? '在线榜 · 所有玩家共用服务器数据' : '本机榜 · 未配置排行榜服务器，只有这台机器的记录')
-      + ' · ' + (fOn ? '该分组共 <b>' + (HALL_FILT || []).length + ' 条'
+      + ' · ' + (fOn ? '该分组共 <b>' + pool.length + ' 条'
                 : '档案库共 <b>' + (isDaily ? (HALL_DAILY || []).length + ' 条（今日）' : isWeek ? (HALL_WEEK || []).length + ' 条（本周）' : all.length + ' 条')) + '</b></p>' +
       '<div class="go"><button class="big" id="hallBack">返回</button>' +
       (online ? '<button class="btn" id="hallRefresh">刷新</button>' : '') +
