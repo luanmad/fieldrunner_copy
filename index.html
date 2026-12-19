@@ -687,7 +687,7 @@
    纯原生 Canvas 2D + 无第三方依赖，单文件可运行
    ========================================================= */
 /* 版本号：发版脚本 deploy/release.sh 只改这一行，页面、/api/version、后台都读它 */
-const GAME_VER = '1.0.56';
+const GAME_VER = '1.0.57';
 const TILE = 48, COLS = 20, ROWS = 12;
 const W = COLS * TILE, H = ROWS * TILE;
 const GATE = { c: COLS - 1, r: 6 };
@@ -1230,6 +1230,7 @@ function snapData() {
     wave: waveNow, waveDone,
     money: G.money, lives: G.lives, score: G.score, playT: G.playT || 0,
     kills: G.kills, built: G.built, stat: G.stat,
+    daily: G.daily || null,                                  // v1.0.57：每日挑战局读档后仍计入今日榜
     towers: G.towers.map(t => ({ key: t.key, c: t.c, r: t.r, level: t.level, spent: t.spent, branch: t.branch || null }))
   };
   return data;
@@ -1273,6 +1274,7 @@ function loadData(data) {
   G.playT = data.playT || 0;
   G.mut = MUTS[data.mut] ? data.mut : 'none';
   G.timeLeft = data.timeLeft != null ? data.timeLeft : null;
+  G.daily = data.daily || null;        // v1.0.57：中途刷新/读档不丢「今日挑战」标记
   applyMut(G);
   applyMap(G.map);
   buildTowerBar(G.mode === 'challenge' ? CHAL.pool : TOWER_ORDER);
@@ -5399,15 +5401,17 @@ async function hallImportBest() {
 async function hallAuto(fixedName) {
   if (!G._hallRec || G._hallSaved) return;
   const name = fixedName || (acctOn() ? acctNick() : '无名氏');
+  const isDaily = !!G.daily;
   let r = null;
   if (apiBase()) {
     const up = await hallPush(name, G._hallRec);
-    if (up && up.ok) { r = { rank: up.rank }; await hallPull(); if (up.rank === 1) unlockAch('rank1'); }
+    if (up && up.ok) { r = { rank: up.rank }; await hallPull(); if (isDaily) await hallPull('daily'); if (up.rank === 1) unlockAch('rank1'); }
   }
   if (!r) r = hallSubmit(name, G._hallRec);
   G._hallSaved = true; G._hallRank = r.rank;
   const n = document.getElementById('autoNote');
-  if (n) n.textContent = '已以「' + name + '」记入 PK 榜（第 ' + r.rank + ' 名' + (r.rank > 10 ? '，未进前十，已存入档案库' : '') + '）。';
+  if (n) n.textContent = '已以「' + name + '」记入 ' + (isDaily ? ('今日挑战榜（' + G.daily + '）') : 'PK 榜')
+    + '（第 ' + r.rank + ' 名' + (r.rank > 10 ? '，未进前十，已存入档案库' : '') + '）。';
 }
 function autoArchive(name) {
   if (G._autoArch) return;

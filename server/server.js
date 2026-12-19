@@ -28,7 +28,7 @@ const crypto = require('node:crypto');
 const tls = require('node:tls');
 
 /* 服务端版本：与 index.html 里的 GAME_VER 一起由 deploy/release.sh 自动改 */
-const SERVER_VER = '1.0.56';
+const SERVER_VER = '1.0.57';
 const PORT = +(process.env.PORT || 8787);
 const DB_PATH = process.env.DB_PATH || path.join(__dirname, 'data', 'hall.db');
 const ADMIN_ACC = process.env.ADMIN_ACC || 'admin';
@@ -48,7 +48,7 @@ const db = new DatabaseSync(DB_PATH);
 db.exec(`
 CREATE TABLE IF NOT EXISTS hall(
   id INTEGER PRIMARY KEY AUTOINCREMENT,
-  name TEXT NOT NULL UNIQUE,
+  name TEXT NOT NULL,
   score INTEGER NOT NULL DEFAULT 0,
   ms INTEGER NOT NULL DEFAULT 0,
   lives INTEGER NOT NULL DEFAULT 0,
@@ -322,6 +322,54 @@ const CFG_LIM = {
 };
 /* 每日挑战成绩标记（YYYY-MM-DD，北京时间）。老库自动加列 */
 try { db.exec('ALTER TABLE hall ADD COLUMN daily TEXT'); } catch (e) { /* 已存在 */ }
+/* v1.0.57：老库的 name 是 UNIQUE，一个人只能有一条成绩 —— 每日挑战和普通榜抢同一行，
+   已有高分的人打每日挑战会被整条丢弃，今日榜永远是空的。这里重建表去掉 name 唯一，
+   改成 (name, daily) 唯一索引：普通局每人一条，每日挑战每人每天一条。 */
+function migrateHallDaily() {
+  try {
+    const row = db.prepare("SELECT sql FROM sqlite_master WHERE type='table' AND name='hall'").get();
+    if (!row) return;
+    const oldDdl = row.sql || '';
+    if (/UNIQUE\s*\(\s*name\s*\)/i.test(oldDdl) || /name\s+TEXT[^,]*UNIQUE/i.test(oldDdl)) {
+      db.exec('PRAGMA foreign_keys=OFF');
+      db.exec('BEGIN');
+      try {
+        db.exec('ALTER TABLE hall RENAME TO hall_pre57');
+        db.exec(`CREATE TABLE hall(
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          name TEXT NOT NULL,
+          score INTEGER NOT NULL DEFAULT 0,
+          ms INTEGER NOT NULL DEFAULT 0,
+          lives INTEGER NOT NULL DEFAULT 0,
+          money INTEGER NOT NULL DEFAULT 0,
+          wave INTEGER NOT NULL DEFAULT 0,
+          map TEXT, diff TEXT, mode TEXT, mut TEXT,
+          win INTEGER NOT NULL DEFAULT 0,
+          relay INTEGER NOT NULL DEFAULT 0,
+          kills INTEGER NOT NULL DEFAULT 0,
+          leaks INTEGER NOT NULL DEFAULT 0,
+          shot TEXT,
+          saved INTEGER NOT NULL DEFAULT 0,
+          date INTEGER NOT NULL DEFAULT 0,
+          updated INTEGER NOT NULL DEFAULT 0,
+          daily TEXT
+        )`);
+        db.exec(`INSERT INTO hall(id,name,score,ms,lives,money,wave,map,diff,mode,mut,win,relay,kills,leaks,shot,saved,date,updated,daily)
+          SELECT id,name,score,ms,lives,money,wave,map,diff,mode,mut,win,relay,kills,leaks,shot,saved,date,updated,daily FROM hall_pre57`);
+        db.exec('DROP TABLE hall_pre57');
+        db.exec('COMMIT');
+        console.log('[migrate] hall 表已重建：(name)+ 唯一 -> (name,daily) 唯一');
+      } catch (e) {
+        try { db.exec('ROLLBACK'); } catch (e2) {}
+        console.error('[migrate] hall 重建失败：', e.message);
+      }
+      db.exec('PRAGMA foreign_keys=ON');
+    }
+    db.exec("DELETE FROM hall WHERE id NOT IN (SELECT MIN(id) FROM hall GROUP BY name, IFNULL(daily,''))");
+    db.exec("CREATE UNIQUE INDEX IF NOT EXISTS hall_name_daily ON hall(name, IFNULL(daily,''))");
+  } catch (e) { console.error('[migrate hall]', e.message); }
+}
+migrateHallDaily();
 
 const cfgLimOf = path => {
   if (CFG_LIM[path]) return CFG_LIM[path];
@@ -621,10 +669,12 @@ const server = http.createServer(async (req, res) => {
       const rq = q.get('range');
       const range = (rq === 'week') ? 'week' : (rq === 'daily' ? 'daily' : 'all');
       const since = range === 'week' ? weekStart() : 0;
-      let where = 'COALESCE(saved,0) = 0';
+      /* v1.0.57：每日挑战的成绩单独成行（同一人每天一条），不能混进总榜/周榜 ——
+         限时/变体规则下的分数与普通局不可比。 */
+      let where = "COALESCE(saved,0) = 0 AND (daily IS NULL OR daily = '')";
       if (since) where += ' AND date >= ' + since;
       let dailyDate = null;
-      if (range === 'daily') { dailyDate = q.get('date') || cnDateStr(); where += " AND daily = '" + dailyDate.replace(/[^0-9-]/g, '') + "'"; }
+      if (range === 'daily') { dailyDate = q.get('date') || cnDateStr(); where = "COALESCE(saved,0) = 0 AND daily = '" + dailyDate.replace(/[^0-9-]/g, '') + "'"; }
       const rows = db.prepare('SELECT ' + ROW_FIELDS + ' FROM hall WHERE ' + where + ' ' + ORDER + ' LIMIT 10').all();
       const count = db.prepare('SELECT COUNT(*) AS c FROM hall WHERE ' + where).get().c;
       return okJson(res, { ok: true, range, since, date: dailyDate, count, max: HALL_MAX, rows });
@@ -672,7 +722,7 @@ const server = http.createServer(async (req, res) => {
          每波最多 220 个敌人、每杀最多折 8e6 分、每波至少 0.4 秒（4× 倍速的下限）、生命不超 30 */
       const bad = [];
       if (rec.score > rec.wave * 8e6 + 1e6) bad.push('score');
-      if (rec.kills > rec.wave * 260 + 20) bad.push('kills');
+      if (rec.kills > rec.wave * 400 + 50) bad.push('kills');   // v1.0.57：百关 100 波真实 kills 可达 2.7 万，旧上限 260/波 会误拒
       if (rec.wave > 0 && rec.ms < rec.wave * 400) bad.push('duration');
       if (rec.lives > 30) bad.push('lives');
       if (rec.mode !== 'endless' && rec.wave > 100) bad.push('wave');
@@ -681,7 +731,13 @@ const server = http.createServer(async (req, res) => {
         try { eventLog(req, ip, 'hall-reject', (rec.map || '') + '/' + (rec.mode || '') + ' 波' + rec.wave + ' 分' + rec.score + ' 拒:' + bad.join(','), name); } catch (e) {}
         return okJson(res, { ok: false, error: '成绩校验没通过（' + bad.join(' / ') + '）' }, 400);
       }
-      const old = db.prepare('SELECT * FROM hall WHERE name = ?').get(name);
+      /* v1.0.57：每日挑战按「人 + 日期」单独一行。旧逻辑只按 name 找旧记录，
+         已经有一局高分（比如百关 100 波）的玩家再打每日挑战，分数比不过就整条被丢掉，
+         今日榜永远是空的。 */
+      const isDaily = !!rec.daily;
+      const old = isDaily
+        ? db.prepare('SELECT * FROM hall WHERE name = ? AND daily = ?').get(name, rec.daily)
+        : db.prepare("SELECT * FROM hall WHERE name = ? AND (daily IS NULL OR daily = '')").get(name);
       let stored = false;
       if (!old) {
         db.prepare(`INSERT INTO hall(name,score,ms,lives,money,wave,map,diff,mode,mut,win,relay,kills,leaks,shot,saved,date,updated,daily)
@@ -698,13 +754,24 @@ const server = http.createServer(async (req, res) => {
       }
       // 改名：同一台设备换名后，把旧名那条（成绩不高于本次）删掉，避免一个人占两行
       if (fromName && fromName !== name) {
-        try { db.prepare('DELETE FROM hall WHERE name = ? AND score <= ?').run(fromName, rec.score); } catch (e) {}
+        try {
+          if (isDaily) db.prepare('DELETE FROM hall WHERE name = ? AND daily = ? AND score <= ?').run(fromName, rec.daily, rec.score);
+          else db.prepare("DELETE FROM hall WHERE name = ? AND (daily IS NULL OR daily='') AND score <= ?").run(fromName, rec.score);
+        } catch (e) {}
       }
-      // 只留最好的 HALL_MAX 条
-      db.prepare(`DELETE FROM hall WHERE id NOT IN (
-        SELECT id FROM hall ${ORDER} LIMIT ${HALL_MAX})`).run();
-      const row = db.prepare('SELECT id,score,win,ms,lives,money,saved FROM hall WHERE name = ?').get(name);
-      const rankRow = row ? db.prepare(`SELECT COUNT(*) AS c FROM hall WHERE COALESCE(saved,0) = 0 AND (score, win,
+      // 普通榜只留最好的 HALL_MAX 条；每日记录保留最近 30 天（不进总榜，单独清理）
+      db.prepare(`DELETE FROM hall WHERE COALESCE(saved,0) = 0 AND (daily IS NULL OR daily='') AND id NOT IN (
+        SELECT id FROM hall WHERE COALESCE(saved,0) = 0 AND (daily IS NULL OR daily='') ${ORDER} LIMIT ${HALL_MAX})`).run();
+      try {
+        db.prepare("DELETE FROM hall WHERE daily IS NOT NULL AND daily <> '' AND daily < ?").run(cnDateStr(Date.now() - 30 * 86400e3));
+      } catch (e) {}
+      const row = isDaily
+        ? db.prepare('SELECT id,score,win,ms,lives,money,saved FROM hall WHERE name = ? AND daily = ?').get(name, rec.daily)
+        : db.prepare("SELECT id,score,win,ms,lives,money,saved FROM hall WHERE name = ? AND (daily IS NULL OR daily='')").get(name);
+      const rankWhere = isDaily
+        ? "COALESCE(saved,0) = 0 AND daily = '" + rec.daily.replace(/[^0-9-]/g, '') + "'"
+        : "COALESCE(saved,0) = 0 AND (daily IS NULL OR daily='')";
+      const rankRow = row ? db.prepare(`SELECT COUNT(*) AS c FROM hall WHERE ${rankWhere} AND (score, win,
         CASE WHEN ms > 0 THEN -ms ELSE 1e12 END, lives, money) > (?,?,?,?,?)`).get(
         row.score, row.win, row.ms > 0 ? -row.ms : 1e12, row.lives, row.money) : { c: 0 };
       return okJson(res, { ok: true, stored, rank: rankRow.c + 1, id: row ? row.id : null });
