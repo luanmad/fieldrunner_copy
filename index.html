@@ -693,7 +693,7 @@
    纯原生 Canvas 2D + 无第三方依赖，单文件可运行
    ========================================================= */
 /* 版本号：发版脚本 deploy/release.sh 只改这一行，页面、/api/version、后台都读它 */
-const GAME_VER = '1.0.67';
+const GAME_VER = '1.0.68';
 const TILE = 48, COLS = 20, ROWS = 12;
 const W = COLS * TILE, H = ROWS * TILE;
 const GATE = { c: COLS - 1, r: 6 };
@@ -4705,6 +4705,7 @@ function renderPanel() {
       : '伤害 <b>' + Math.round(atkDmg(def, t)) + '</b>';
     p.innerHTML =
       '<div class="t">' + def.name + ' · Lv ' + t.level + '</div>' +
+      towerActsHTML(t) +   /* v1.0.68：手机面板只有 30vh，按钮放最上面，点完塔立刻能用 */
       (t.level >= 3 && !t.branch && !isChalMode() ? branchHTML(t) : '') +
       '<div class="row"><span>射程</span><b>' + (upgradeRange(t) / TILE).toFixed(1) + ' 格</b></div>' +
       '<div class="row"><span>对空</span><b>' + airLabel(def) + '</b></div>' +
@@ -4749,7 +4750,36 @@ function renderPanel() {
   for (const b of p.querySelectorAll('[data-bk]')) {
     b.onclick = () => evolveTower(G.selected, b.dataset.bk);
   }
+  if (G.selected) bindTowerActs(p, G.selected);   // 面板内的出售 / 升级
   refreshTowerActions();
+}
+
+/* 出售 / 升级按钮（v1.0.68：面板里也放一份，手机点选塔后一定看得到） */
+function towerActsHTML(t) {
+  const maxLv = t.level >= 3;
+  const canEvo = t.level === 3 && !t.branch && !isChalMode();
+  const brs = canEvo ? Object.keys(BRANCHES[t.key] || {}).map(k => BRANCHES[t.key][k]) : [];
+  const affordEvo = brs.some(b => G.money >= b.cost);
+  const afford = G.money >= towerUpCost(t.key);
+  const dim = canEvo ? !affordEvo : (maxLv || !afford);
+  const label = maxLv ? (canEvo ? (affordEvo ? '进化' : '资金不足') : '已满级') : '升级';
+  const price = maxLv ? (canEvo ? '' : '') : '<small style="display:block;font-size:10.5px;opacity:.8">$' + towerUpCost(t.key) + '</small>';
+  return '<div class="acts" data-acts="tower">' +
+    '<button class="btn" data-tact="sell">出售<small style="display:block;font-size:10.5px;opacity:.8">$' +
+      Math.floor(t.spent * .7) + ' · 70%</small></button>' +
+    '<button class="btn' + (canEvo && affordEvo ? ' pri' : '') + '" data-tact="up"' + (dim ? ' disabled' : '') + '>' +
+      label + price + '</button></div>';
+}
+function bindTowerActs(root, t) {
+  if (!root || !t) return;
+  const sell = root.querySelector('[data-tact="sell"]');
+  const up = root.querySelector('[data-tact="up"]');
+  if (sell) sell.onclick = () => sellTower(t);
+  if (up) up.onclick = () => {
+    if (up.disabled) return;
+    if (t.level === 3 && !t.branch && !isChalMode()) { showEvoOverlay(); return; }
+    upgradeTower(t);
+  };
 }
 
 /* 选中塔左右两侧的升级 / 出售浮动按钮 */
@@ -4789,8 +4819,10 @@ function refreshTowerActions() {
   let lx = cx, ty = cy + (low ? 26 : -30);
   if (ty < 6) ty = cy + 26;
   if (ty + bh > st.height - 6) ty = Math.max(6, st.height - 6 - bh);
-  if (lx + bw > st.width - 6) lx = st.width - 6 - bw;
-  if (lx < 6) lx = 6;
+  /* 按钮用 translate(-50%) 定位，夹边要按半个盒子算，否则贴左/右边缘的塔会把按钮推到屏幕外 */
+  const halfW = bw / 2 + 4;
+  if (lx + halfW > st.width - 6) lx = st.width - 6 - halfW;
+  if (lx - halfW < 6) lx = 6 + halfW;
   box.style.left = lx + 'px';
   box.style.top = ty + 'px';
 }
