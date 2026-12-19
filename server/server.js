@@ -28,7 +28,7 @@ const crypto = require('node:crypto');
 const tls = require('node:tls');
 
 /* 服务端版本：与 index.html 里的 GAME_VER 一起由 deploy/release.sh 自动改 */
-const SERVER_VER = '1.0.62';
+const SERVER_VER = '1.0.63';
 const PORT = +(process.env.PORT || 8787);
 const DB_PATH = process.env.DB_PATH || path.join(__dirname, 'data', 'hall.db');
 const ADMIN_ACC = process.env.ADMIN_ACC || 'admin';
@@ -484,6 +484,16 @@ try {
   if (!pick('smtp_pass')) setSetting('smtp_pass', SMTP_PASS);
 } catch (e) {}
 
+/* 发测试邮件的限流（10 分钟最多 6 次，按 IP） */
+const mailTestAt = new Map();
+function mailTestOk(ip) {
+  const t = now();
+  const arr = (mailTestAt.get(ip) || []).filter(x => t - x < 600000);
+  if (arr.length >= 6) { mailTestAt.set(ip, arr); return false; }
+  arr.push(t); mailTestAt.set(ip, arr);
+  if (mailTestAt.size > 2000) mailTestAt.clear();
+  return true;
+}
 const mailCfg = () => ({
   host: setting('smtp_host', SMTP_HOST),
   port: +(setting('smtp_port', String(SMTP_PORT)) || 465),
@@ -491,9 +501,10 @@ const mailCfg = () => ({
   pass: setting('smtp_pass', SMTP_PASS),
   to: setting('admin_email', ADMIN_EMAIL)
 });
-function sendMail(to, subject, text) {
+function sendMail(to, subject, text, cfgOverride) {
   return new Promise((resolve, reject) => {
-    const c = mailCfg();
+    /* v1.0.63：可以拿「还没保存」的一组配置去试发，用来校验新授权码 */
+    const c = Object.assign(mailCfg(), cfgOverride || {});
     if (!c.pass) return reject(new Error('未配置发件箱授权码'));
     const sock = tls.connect({ host: c.host, port: c.port, servername: c.host }, () => {});
     let stage = 0, buf = '', settled = false;
@@ -1189,24 +1200,62 @@ const server = http.createServer(async (req, res) => {
     if (p === '/api/admin/mail' && req.method === 'POST') {
       if (!auth(req)) return okJson(res, { ok: false, error: '登录已过期' }, 401);
       const b = await readBody(req);
-      if (b.host != null) setSetting('smtp_host', clean(b.host, 64));
-      if (b.port != null) setSetting('smtp_port', String(int(b.port, 1, 65535)));
-      if (b.user != null) setSetting('smtp_user', clean(b.user, 64));
-      if (b.to != null) setSetting('admin_email', clean(b.to, 64));
-      if (b.pass != null && b.pass !== '') setSetting('smtp_pass', clean(b.pass, 64));
+      const cur = mailCfg();
+      const next = {
+        host: b.host != null ? clean(b.host, 64) : cur.host,
+        port: b.port != null ? int(b.port, 1, 65535) : cur.port,
+        user: b.user != null ? clean(b.user, 64) : cur.user,
+        to: b.to != null ? clean(b.to, 64) : cur.to,
+        pass: (b.pass != null && b.pass !== '') ? clean(b.pass, 64) : cur.pass
+      };
+      /* v1.0.63：授权码（或 SMTP 服务器/账号）要改，必须先真发一封测试邮件。
+         发得出去才落库；发不出去就原样不动，避免「改了保存结果发不出验证码」把自己锁在外面。 */
+      const passChanged = (b.pass != null && b.pass !== '');
+      const connChanged = next.host !== cur.host || next.port !== cur.port || next.user !== cur.user;
+      const needTest = passChanged || (connChanged && !!next.pass);
+      let mailedTo = '';
+      if (needTest) {
+        const to = (getAdmin().email || next.to || '').trim();
+        if (!to) return okJson(res, { ok: false, error: '要验证授权码，先填「收码邮箱」或绑定找回邮箱' });
+        if (!mailTestOk(ip)) return okJson(res, { ok: false, error: '验证太频繁，10 分钟后再试' }, 429);
+        try {
+          await sendMail(to, '坚守阵地 · 授权码校验', '这封邮件用来校验新的发件箱配置，收到说明配置可用。', next);
+          mailedTo = maskMail(to);
+        } catch (e) {
+          audit(ip, 'mail-config', false, 'verify fail: ' + String(e.message || e).slice(0, 80));
+          return okJson(res, {
+            ok: false, verified: false,
+            error: '新配置没通过验证，已保持原样（未保存）：' + String(e.message || e)
+          }, 400);
+        }
+      }
+      if (b.host != null) setSetting('smtp_host', next.host);
+      if (b.port != null) setSetting('smtp_port', String(next.port));
+      if (b.user != null) setSetting('smtp_user', next.user);
+      if (b.to != null) setSetting('admin_email', next.to);
+      if (passChanged) setSetting('smtp_pass', next.pass);
       if (b.clearPass) setSetting('smtp_pass', '');
       const c = mailCfg();
-      audit(ip, 'mail-config', true, c.host + ':' + c.port);
-      return okJson(res, { ok: true, host: c.host, port: c.port, user: c.user, to: c.to, hasPass: !!c.pass });
+      audit(ip, 'mail-config', true, c.host + ':' + c.port + (needTest ? ' verified' : ''));
+      return okJson(res, { ok: true, verified: needTest, mailedTo, host: c.host, port: c.port, user: c.user, to: c.to, hasPass: !!c.pass });
     }
     if (p === '/api/admin/mail-test' && req.method === 'POST') {
       if (!auth(req)) return okJson(res, { ok: false, error: '登录已过期' }, 401);
+      const b = await readBody(req).catch(() => ({}));
+      const cur = mailCfg();
+      const cfg = {
+        host: b.host ? clean(b.host, 64) : cur.host,
+        port: b.port ? int(b.port, 1, 65535) : cur.port,
+        user: b.user ? clean(b.user, 64) : cur.user,
+        pass: (b.pass && String(b.pass).trim()) ? clean(b.pass, 64) : cur.pass
+      };
+      if (!mailTestOk(ip)) return okJson(res, { ok: false, error: '验证太频繁，10 分钟后再试' }, 429);
       try {
         const a = getAdmin();
-        const to = (a.email || mailCfg().to || '').trim();
+        const to = ((b.to && String(b.to).trim()) || a.email || cur.to || '').trim();
         if (!to) return okJson(res, { ok: false, error: '还没有收件邮箱：先绑定找回邮箱或填写收码邮箱' });
-        await sendMail(to, '坚守阵地 · 发件箱测试', '这是一封测试邮件，收到说明发件箱配置可用。');
-        return okJson(res, { ok: true, mailed: true });
+        await sendMail(to, '坚守阵地 · 发件箱测试', '这是一封测试邮件，收到说明发件箱配置可用。', cfg);
+        return okJson(res, { ok: true, mailed: true, to: maskMail(to), usedSavedPass: !(b.pass && String(b.pass).trim()) });
       } catch (e) { return okJson(res, { ok: false, error: String(e.message || e) }); }
     }
 

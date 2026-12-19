@@ -174,6 +174,7 @@
     <div class="card">
       <b>发件箱（验证码用）</b>
       <p class="hint" style="margin:6px 0 8px">开发阶段不填授权码也能用：点「发送验证码」后，验证码会直接显示在页面上。配好发件箱后就会走真实邮件。</p>
+      <p class="hint" style="margin:0 0 8px"><b style="color:#ffd166">改授权码会先真发一封测试邮件</b>：发得出去才保存；发不出去（授权码错 / 163 没开 SMTP / 发信风控）就保持原来那套不动。换 SMTP 服务器或发件账号同理。想先试试再保存，可以填好点「发测试邮件」。</p>
       <div class="grid2">
         <div><label>SMTP 服务器</label><input id="mHost" placeholder="smtp.163.com" autocomplete="off"></div>
         <div><label>端口</label><input id="mPort" placeholder="465" autocomplete="off"></div>
@@ -742,15 +743,37 @@ async function loadMail() {
   $('mUser').value = r.user || ''; $('mTo').value = r.to || '';
   say('msg4', r.hasPass ? '已配置授权码，验证码走真实邮件。' : '还没配授权码：验证码会直接显示在页面上（开发模式）。', true);
 }
+/* v1.0.63：改授权码 = 先真发一封测试邮件，发得出去才保存；发不出去保持原样 */
+const mailForm = () => {
+  const o = { host: $('mHost').value.trim(), port: $('mPort').value.trim(), user: $('mUser').value.trim(), to: $('mTo').value.trim() };
+  const pwd = $('mPass').value.trim();
+  if (pwd) o.pass = pwd;
+  return o;
+};
 $('btnMail').onclick = async () => {
-  const body = { host: $('mHost').value.trim(), port: $('mPort').value.trim(), user: $('mUser').value.trim(), to: $('mTo').value.trim() };
-  if ($('mPass').value) body.pass = $('mPass').value.trim();
-  const r = await api('/api/admin/mail', { method: 'POST', body: JSON.stringify(body) });
-  if (r.ok) { $('mPass').value = ''; say('msg4', '发件箱已保存', true); loadMail(); } else say('msg4', r.error || '保存失败', false);
+  const body = mailForm();
+  const btn = $('btnMail'); btn.disabled = true;
+  const old = btn.textContent; btn.textContent = body.pass ? '校验中…' : '保存中…';
+  try {
+    const r = await api('/api/admin/mail', { method: 'POST', body: JSON.stringify(body) });
+    if (r.ok) {
+      $('mPass').value = '';
+      await loadMail();     // 先让它刷新表单和默认提示，再覆盖成这次的结果
+      say('msg4', r.verified
+        ? ('新授权码已验证通过（测试邮件已发到 ' + (r.mailedTo || '收码邮箱') + '），配置已保存')
+        : '发件箱已保存', true);
+    } else say('msg4', r.error || '保存失败', false);
+  } finally { btn.disabled = false; btn.textContent = old; }
 };
 $('btnMailTest').onclick = async () => {
-  const r = await api('/api/admin/mail-test', { method: 'POST' });
-  say('msg4', r.ok ? '测试邮件已发出，去收件箱看看' : ('发送失败：' + (r.error || '')), r.ok);
+  const btn = $('btnMailTest'); btn.disabled = true;
+  const old = btn.textContent; btn.textContent = '发送中…';
+  try {
+    const r = await api('/api/admin/mail-test', { method: 'POST', body: JSON.stringify(mailForm()) });
+    say('msg4', r.ok
+      ? ('测试邮件已发出（发给 ' + (r.to || '收码邮箱') + (r.usedSavedPass ? '，用的是已保存的授权码' : '，用的是输入框里这个新授权码') + '），去收件箱看看')
+      : ('发送失败：' + (r.error || '')), r.ok);
+  } finally { btn.disabled = false; btn.textContent = old; }
 };
 
 $('btnPwd').onclick = async () => {
