@@ -687,7 +687,7 @@
    纯原生 Canvas 2D + 无第三方依赖，单文件可运行
    ========================================================= */
 /* 版本号：发版脚本 deploy/release.sh 只改这一行，页面、/api/version、后台都读它 */
-const GAME_VER = '1.0.58';
+const GAME_VER = '1.0.59';
 const TILE = 48, COLS = 20, ROWS = 12;
 const W = COLS * TILE, H = ROWS * TILE;
 const GATE = { c: COLS - 1, r: 6 };
@@ -1308,7 +1308,7 @@ async function slotSave(rawName, pub, hallName, localOnly, allowOver) {
   const hrec = Object.assign(hallRec(false), { shot, date: Date.now() });
   const all = slotAll();
   const data = snapData();
-  const who = (acctOn() ? acctNick() : (hallName || '')).trim() || '无名氏';
+  const who = (acctOn() ? acctNick() : (hallName || '')).trim() || guestName();
   const rec = { name, ts: Date.now(), data, shot, hrec, owner: acctOn() ? ACCT.name : '' };
   if (over) rec.archived = true;
   const i = all.findIndex(x => x.name === name);
@@ -4916,7 +4916,7 @@ function hallTime(ms) {
 }
 /* 同一名号只保留最优成绩 */
 function hallSubmit(rawName, rec) {
-  const name = (rawName || '').trim().slice(0, 8) || '无名氏';
+  const name = (rawName || '').trim().slice(0, 8) || guestName();
   const all = hallAll();
   const mine = Object.assign({}, rec, { name });
   const i = all.findIndex(r => r.name === name);
@@ -5134,7 +5134,7 @@ async function apiJson(path, opt) {
      玩家明明已登录也显示成「游客」 */
   const o = Object.assign({}, opt || {});
   const tk = o.token || (typeof acctToken === 'function' ? acctToken() : '');
-  const h = Object.assign({ 'Content-Type': 'application/json' }, tk ? { Authorization: 'Bearer ' + tk } : {});
+  const h = Object.assign({ 'Content-Type': 'application/json', 'X-Dev': devId() }, tk ? { Authorization: 'Bearer ' + tk } : {});
   o.mode = o.mode || 'cors';
   const r = await fetch(base + path, Object.assign({ headers: h }, o));
   let j = null;
@@ -5161,7 +5161,7 @@ window.addEventListener('pagehide', telQuit);
 function tel(act, detail) {
   try {
     const base = apiBase(); if (!base) return;
-    const h = { 'Content-Type': 'application/json' };
+    const h = { 'Content-Type': 'application/json', 'X-Dev': devId() };
     const t = acctToken(); if (t) h.Authorization = 'Bearer ' + t;
     fetch(base + '/api/event', { method: 'POST', mode: 'cors', headers: h,
       body: JSON.stringify({ act: act, detail: String(detail == null ? '' : detail) }) }).catch(() => {});
@@ -5232,7 +5232,7 @@ async function hallPull(range) {
 }
 async function hallPush(name, rec, fromName) {
   if (!apiBase()) return null;
-  try { return await apiJson('/api/hall', { method: 'POST', body: JSON.stringify({ name, rec, fromName: fromName || '' }) }); }
+  try { return await apiJson('/api/hall', { method: 'POST', body: JSON.stringify({ name, rec, fromName: fromName || '', dev: devId() }) }); }
   catch (e) { return null; }
 }
 async function hallShotOf(r) {
@@ -5364,6 +5364,45 @@ function stampText(d) {
   return t.getFullYear() + '-' + p2(t.getMonth() + 1) + '-' + p2(t.getDate()) +
     ' ' + p2(t.getHours()) + ':' + p2(t.getMinutes()) + ':' + p2(t.getSeconds());
 }
+/* ---------- 游客身份（v1.0.59） ----------
+   没登录的玩家显示「无名氏·<IP 后两段>·<设备指纹>」，不再全是「无名氏」。
+   设备指纹只取本机稳定特征（UA / 屏幕 / 时区 / 语言 / 画布渲染差异…）哈希成 6~8 位 base36，
+   存 localStorage 复用；不做跨站追踪，也不上送原始特征，只上送这个短 ID。 */
+const DEV_KEY = 'fr.dev.v1';
+function devId() {
+  try { const c = lsGet(DEV_KEY); if (c && c.length >= 6) return c; } catch (e) {}
+  let raw = [
+    navigator.userAgent || '', navigator.language || '', navigator.platform || '',
+    (screen.width || 0) + 'x' + (screen.height || 0) + 'x' + (screen.colorDepth || 0),
+    new Date().getTimezoneOffset(), navigator.hardwareConcurrency || 0,
+    window.devicePixelRatio || 1, navigator.maxTouchPoints || 0
+  ].join('|');
+  try {                                   // 同一台设备的 GPU/字体栈差异，换浏览器会变
+    const cv = document.createElement('canvas'); cv.width = 120; cv.height = 30;
+    const x = cv.getContext('2d');
+    x.textBaseline = 'top'; x.font = '12px Arial'; x.fillStyle = '#f60';
+    x.fillRect(0, 0, 40, 12); x.fillText('fieldrunners 复刻', 2, 14);
+    raw += '|' + cv.toDataURL().slice(-96);
+  } catch (e) {}
+  let h = 2166136261;
+  for (let i = 0; i < raw.length; i++) { h ^= raw.charCodeAt(i); h = Math.imul(h, 16777619); }
+  const id = (h >>> 0).toString(36).padStart(6, '0').slice(0, 6);
+  try { lsSet(DEV_KEY, id); } catch (e) {}
+  return id;
+}
+let GUEST_NAME = '';
+function guestName() { return GUEST_NAME || ('无名氏·' + devId().slice(0, 4)); }
+async function guestResolve() {           // 服务端有公网 IP，名字以它给的为准
+  if (!apiBase() || acctOn()) return;
+  try {
+    const j = await apiJson('/api/whoami?dev=' + encodeURIComponent(devId()));
+    if (j && j.ok && j.name) {
+      GUEST_NAME = j.name;
+      try { if (curOv === 'slots') showOverlay('slots'); } catch (e) {}   // 面板开着就刷一遍默认昵称
+    }
+  } catch (e) {}
+}
+document.addEventListener('DOMContentLoaded', () => { setTimeout(guestResolve, 700); });
 function playerName() {
   try { return (localStorage.getItem(PLAYER_KEY) || localStorage.getItem('fr.slot.who') || '').trim(); } catch (e) { return ''; }
 }
@@ -5403,7 +5442,7 @@ async function hallImportBest() {
 }
 async function hallAuto(fixedName) {
   if (!G._hallRec || G._hallSaved) return;
-  const name = fixedName || (acctOn() ? acctNick() : '无名氏');
+  const name = fixedName || (acctOn() ? acctNick() : guestName());
   const isDaily = !!G.daily;
   let r = null;
   if (apiBase()) {
@@ -5440,6 +5479,10 @@ function hallWireSave() {
     if (rn) rn.onclick = () => { G._prevName = memo; setPlayerName(''); G._hallSaved = false; G._hallRank = 0; showOverlay('lose'); };
     return;
   }
+  /* v1.0.59：游客现在有自动工号（无名氏·IP·设备），不用再逼玩家起名才上榜 ——
+     直接以工号记入 PK 榜，存档面板仍然会自动跳出来（想改昵称/存本机都能改）。 */
+  hallAuto(guestName());
+  autoArchive(guestName() + '-' + stampText());
   const go = () => { G._autoToSlots = true; showOverlay('slots'); };
   const b = document.getElementById('hallGoSlots');
   if (b) b.onclick = go;
@@ -5963,8 +6006,8 @@ function showOverlay(kind) {
   } else if (kind === 'slots') {
     const online = !!apiBase(), acct = acctOn();
     const me = acct ? ACCT.name : '';
-    const nick0 = acct ? acctNick() : (playerName() || '无名氏');
-    const nameOf = (nick) => (nick || '无名氏') + '-' + stampText();
+    const nick0 = acct ? acctNick() : (playerName() || guestName());
+    const nameOf = (nick) => (nick || guestName()) + '-' + stampText();
     const sugName = nameOf(nick0);
     const title = '存档 <span>' + (acct ? '云端 · ' + hallEsc(acctNick()) : '仅本机') + '</span>';
     const cur = (G.started && !G.over)
@@ -5974,7 +6017,7 @@ function showOverlay(kind) {
       : '当前没有进行中的对局。';
     ovcard.innerHTML = '<h1>' + title + '</h1>' +
       '<div class="hallsave"><b style="color:#ffd166;font-size:13px">保存本局</b>' +
-      (acct ? '' : '<div class="row" style="margin-top:8px"><input id="slotNick" maxlength="16" placeholder="昵称（默认无名氏，可改）" autocomplete="off" value="' + hallEsc(nick0) + '"></div>') +
+      (acct ? '' : '<div class="row" style="margin-top:8px"><input id="slotNick" maxlength="16" placeholder="昵称（默认按 IP+设备自动生成，可改）" autocomplete="off" value="' + hallEsc(nick0) + '"></div>') +
       '<div class="row" style="margin-top:8px"><input id="slotName" maxlength="255" placeholder="存档名" autocomplete="off" value="' + hallEsc(sugName) + '">' +
       '<button class="btn" id="slotSave">保存</button></div>' +
       '<p class="hallnote">' + (acct
@@ -6107,7 +6150,7 @@ function showOverlay(kind) {
       const nm = (inn ? inn.value : '').trim();
       if (!nm) { toast('先起个存档名'); if (inn) inn.focus(); return; }
       const nickIn = document.getElementById('slotNick');
-      const who = acct ? '' : ((nickIn ? nickIn.value.trim() : '') || '无名氏');
+      const who = acct ? '' : ((nickIn ? nickIn.value.trim() : '') || guestName());
       const sv = document.getElementById('slotSave');
       if (sv) sv.disabled = true;
       try { localStorage.setItem('fr.slot.last', nm); } catch (e) {}

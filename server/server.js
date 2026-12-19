@@ -28,7 +28,7 @@ const crypto = require('node:crypto');
 const tls = require('node:tls');
 
 /* 服务端版本：与 index.html 里的 GAME_VER 一起由 deploy/release.sh 自动改 */
-const SERVER_VER = '1.0.58';
+const SERVER_VER = '1.0.59';
 const PORT = +(process.env.PORT || 8787);
 const DB_PATH = process.env.DB_PATH || path.join(__dirname, 'data', 'hall.db');
 const ADMIN_ACC = process.env.ADMIN_ACC || 'admin';
@@ -182,6 +182,30 @@ const int = (v, lo, hi) => {
   const x = Math.round(+v || 0);
   return Math.max(lo, Math.min(hi, x));
 };
+/* ---------------- 游客工号（v1.0.59） ----------------
+   没登录的玩家不再统统叫「无名氏」：名字 = 无名氏·<IP 后两段>·<设备指纹前 4 位>。
+   - IP 由服务端取（前端拿不到自己的公网 IP），只取后两段，不暴露完整地址；
+   - 设备指纹 dev 由前端算（UA/屏幕/时区/画布渲染等哈希），存在 localStorage，同一浏览器稳定；
+   - 两者合起来同一台设备同一条宽带下稳定，换网或换浏览器就换名，用来区分人而不是追踪人。 */
+function devClean(v) {
+  return String(v == null ? '' : v).toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 4);
+}
+function ipTail(ip) {
+  const s = String(ip || '').replace(/^::ffff:/i, '');
+  const v4 = s.match(/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/);
+  if (v4) return v4[3] + '.' + v4[4];
+  const hex = s.replace(/[^0-9a-f]/gi, '');
+  return hex ? hex.slice(-4) : '0';
+}
+function guestName(ip, dev) {
+  const d = devClean(dev) || '0000';
+  /* 不想在榜上暴露 IP 的话，服务端启动前设 GUEST_NAME_NO_IP=1，名字就只剩设备指纹 */
+  if (process.env.GUEST_NAME_NO_IP === '1') return clean('无名氏·' + d, 16);
+  return clean('无名氏·' + ipTail(ip) + '·' + d, 16);
+}
+const isDefaultName = n => !n || /^无名氏\d*$/.test(String(n).trim());
+const devOf = (req, body) => clean((body && body.dev) || (req && req.headers && req.headers['x-dev']) || '', 24);
+
 const audit = (ip, act, ok, note) => {
   try { db.prepare('INSERT INTO audit(ts, ip, act, ok, note) VALUES(?,?,?,?,?)')
     .run(now(), ip, act, ok ? 1 : 0, clean(note, 200)); } catch (e) {}
@@ -197,6 +221,8 @@ function eventLog(req, ip, act, detail, who) {
       const t = ((req && req.headers && req.headers.authorization) || '').replace(/^Bearer\s+/i, '');
       if (t && AUTH) { try { const u = AUTH.userByToken(t); if (u) { uid = u.id; name = u.name; } } catch (e) {} }
     }
+    /* v1.0.59：既没账号也不带名字时，用「IP + 设备指纹」生成游客工号，别一律记成无名氏 */
+    if (!uid && isDefaultName(name)) name = guestName(ip, (req && req.headers && req.headers['x-dev']) || '');
     const ua = clean((req && req.headers && req.headers['user-agent']) || '', 120);
     db.prepare('INSERT INTO event(ts,ip,uid,name,act,detail,ua) VALUES(?,?,?,?,?,?,?)')
       .run(now(), clean(ip || '', 64), uid, clean(name, 32), clean(act, 24), clean(detail, 240), ua);
@@ -663,6 +689,14 @@ const server = http.createServer(async (req, res) => {
       return okJson(res, { ok: true, server: SERVER_VER, game: v.ver, index_mtime: v.mtime, index_size: v.size, time: now() });
     }
 
+    /* v1.0.59：告诉前端「你是谁」——公网 IP 后两段 + 合成后的游客名，前端拿它当默认昵称 */
+    if (p === '/api/whoami' && req.method === 'GET') {
+      const q = new URL(req.url, 'http://x').searchParams;
+      const dev = clean(q.get('dev') || (req.headers['x-dev'] || ''), 24);
+      res.setHeader('Cache-Control', 'no-store');
+      return okJson(res, { ok: true, ip: ip, ip_tail: ipTail(ip), dev: devClean(dev), name: guestName(ip, dev) });
+    }
+
     /* 榜单：前 10 */
     if (p === '/api/hall' && req.method === 'GET') {
       const q = new URL(req.url, 'http://x').searchParams;
@@ -693,9 +727,12 @@ const server = http.createServer(async (req, res) => {
         return okJson(res, { ok: false, error: '提交太频繁，1 分钟后再试' }, 429);
       }
       const body = await readBody(req);
+      /* v1.0.59：空名 / 「无名氏」/「无名氏12」这类老默认名 → 用 IP + 设备指纹合成游客工号 */
+      const devRaw = devOf(req, body);
+      const name0 = clean(body.name, 16).trim();
+      const name = isDefaultName(name0) ? guestName(ip, devRaw) : name0;
       /* v1.0.58：带上上报的名字，否则没带 token 的请求在后台日志里一律显示「游客」 */
-      try { eventLog(req, ip, 'hall-upload', (body.rec && (body.rec.map + '/' + body.rec.diff + '/' + body.rec.mode + ' 波' + (body.rec.wave || 0))) || '', { name: clean(body.name, 16) }); } catch (e) {}
-      const name = clean(body.name, 16).trim() || '无名氏';
+      try { eventLog(req, ip, 'hall-upload', (body.rec && (body.rec.map + '/' + body.rec.diff + '/' + body.rec.mode + ' 波' + (body.rec.wave || 0))) || '', { name }); } catch (e) {}
       const fromName = clean(body.fromName, 16).trim();
       const r = body.rec || {};
       const rec = {
