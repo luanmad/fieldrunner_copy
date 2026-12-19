@@ -225,9 +225,20 @@
   .rpitem .btn{padding:5px 12px;font-size:12px;}
   .hfilt{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin:0 0 8px;}
   .hfilt b{font-size:11.5px;color:#8b95a3;font-weight:700;min-width:34px;}
-  .hfilt button{padding:4px 10px;border-radius:8px;font-size:11.5px;font-weight:700;color:#c6d3e0;
+  .hfilt button{padding:4px 9px;border-radius:8px;font-size:11.5px;font-weight:700;color:#c6d3e0;
     background:rgba(22,28,35,.8);border:1px solid #3c4754;cursor:pointer;}
   .hfilt button.on{color:#1b1206;background:#ffc46a;border-color:#ffc46a;}
+  .mysub{margin:12px 0 6px;font-size:13px;font-weight:800;color:#ffd166;}
+  .mysub span{font-size:11px;font-weight:600;color:#8b95a3;margin-left:6px;}
+  .mytable{display:flex;flex-direction:column;gap:5px;margin:0 0 6px;}
+  .myrow{display:grid;grid-template-columns:1fr auto;gap:2px 8px;padding:7px 10px;border-radius:10px;
+    border:1px solid #3a4450;background:rgba(20,26,32,.72);}
+  .myrow b{font-size:12.5px;color:#eaf2fa;}
+  .myrow .mt{font-size:10.5px;color:#8b95a3;font-weight:600;}
+  .myrow .mr{grid-row:1/3;grid-column:2;align-self:center;font-size:11.5px;color:#c6d3e0;font-weight:700;text-align:right;}
+  .myrow .mr b{font-size:15px;color:#ffcf7a;}
+  .myrow .mc{color:#8b95a3;font-weight:600;}
+  .myrow .ms{font-size:10.5px;color:#8b95a3;grid-column:1;}
   /* v1.0.48：结算页「分享成绩卡」放大成次级主按钮（原来和「换个地图」同款小灰钮，根本看不见） */
   #overlay .shareBtn{font:inherit;font-size:13.5px;font-weight:800;cursor:pointer;color:#ffd166;
     background:linear-gradient(180deg,rgba(255,209,102,.20),rgba(255,209,102,.06));
@@ -704,7 +715,7 @@
    纯原生 Canvas 2D + 无第三方依赖，单文件可运行
    ========================================================= */
 /* 版本号：发版脚本 deploy/release.sh 只改这一行，页面、/api/version、后台都读它 */
-const GAME_VER = '1.0.70';
+const GAME_VER = '1.0.71';
 const TILE = 48, COLS = 20, ROWS = 12;
 const W = COLS * TILE, H = ROWS * TILE;
 const GATE = { c: COLS - 1, r: 6 };
@@ -5344,20 +5355,71 @@ let HALL_RANGE = 'all';
 let HALL_WEEK = null;
 let HALL_DAILY = null;
 /* v1.0.70：PK 榜按「难度」+「模式/挑战」分别排行，两个维度都可再叠榜范围（总榜/周榜/今日） */
-let HALL_DIFF = '', HALL_BOARD = '';
+let HALL_DIFF = '', HALL_BOARD = '', HALL_MUT = '';
 const HALL_DIFFS = [['', '全部'], ['easy', '简单'], ['normal', '普通'], ['hard', '困难']];
 const HALL_BOARDS = [['', '全部'], ['classic', '经典'], ['hundred', '百关'], ['endless', '无尽'], ['challenge', '挑战·原版']];
+/* v1.0.71：第三维「挑战变体」，和难度拼成「简单+标准」「困难+限时」这种组合榜 */
+const HALL_MUTS = [['', '全部'], ['none', '标准'], ['cap', '限塔 12'], ['noheavy', '禁重火'], ['timer', '限时'], ['escort', '护送']];
 function hallFiltQS() {
   let qs = '';
   if (HALL_DIFF) qs += '&diff=' + encodeURIComponent(HALL_DIFF);
   if (HALL_BOARD) qs += '&board=' + encodeURIComponent(HALL_BOARD);
+  if (HALL_MUT) qs += '&mut=' + encodeURIComponent(HALL_MUT);
   return qs;
+}
+/* 「我的排行」：区分榜范围取数据 */
+async function hallMineLoad() {
+  const box = document.getElementById('myRankBox');
+  if (!box) return;
+  const nm = acctOn() ? acctNick() : (playerName() || guestName());
+  const diffOrder = { easy: 0, normal: 1, hard: 2 }, mutOrder = { none: 0, cap: 1, noheavy: 2, timer: 3, escort: 4 };
+  let rows = null;
+  if (apiBase()) {
+    try {
+      const qs = '/api/hall/mine?name=' + encodeURIComponent(nm)
+        + (HALL_RANGE === 'week' ? '&range=week' : HALL_RANGE === 'daily' ? ('&range=daily' + (DAILY && DAILY.date ? ('&date=' + DAILY.date) : '')) : '');
+      const j = await apiJson(qs);
+      if (j && j.ok) rows = j.rows || [];
+    } catch (e) { rows = null; }
+  }
+  if (!rows) {   // 离线 / 接口不可用时用本机记录兜底
+    const pool = hallAll().filter(r => !r.saved && r.name === nm);
+    const by = new Map();
+    pool.forEach(r => {
+      const k = [r.diff, r.mode, r.mut || 'none'].join('|');
+      const cur = by.get(k);
+      if (!cur || hallRank(r, cur) < 0) by.set(k, r);
+    });
+    const all = hallAll().filter(r => !r.saved);
+    rows = [...by.values()].map(r => {
+      const same = all.filter(x => x.diff === r.diff && x.mode === r.mode && (x.mut || 'none') === (r.mut || 'none'));
+      return { diff: r.diff, mode: r.mode, mut: r.mut || 'none', score: r.score, wave: r.wave, win: !!r.win,
+        lives: r.lives, money: r.money, total: same.length, rank: same.filter(x => hallRank(x, r) < 0).length + 1 };
+    });
+  }
+  rows.sort((a, b) => (diffOrder[a.diff] || 0) - (diffOrder[b.diff] || 0)
+    || (mutOrder[a.mut] || 0) - (mutOrder[b.mut] || 0) || (b.score || 0) - (a.score || 0));
+  if (!box.isConnected) return;
+  if (!rows.length) {
+    box.innerHTML = '<p class="hallnote">「' + hallEsc(nm) + '」在' + (HALL_RANGE === 'daily' ? '今日挑战' : HALL_RANGE === 'week' ? '本周' : '') + '还没有上榜记录。打完一局就会出现在这里。</p>';
+    return;
+  }
+  box.innerHTML = '<div class="mytable">' + rows.map(r => {
+    const dn = DIFFS[r.diff] ? DIFFS[r.diff].name : r.diff;
+    const mn = MUTS[r.mut] ? MUTS[r.mut].name : r.mut;
+    const md = MODES[r.mode] ? MODES[r.mode].short : r.mode;
+    return '<div class="myrow"><b>' + hallEsc(dn + ' + ' + mn) + '</b>'
+      + '<span class="mt">' + hallEsc(md) + ' · 第 ' + (r.wave || 0) + ' 波' + (r.win ? ' · 通关' : '') + '</span>'
+      + '<span class="mr">第 <b>' + r.rank + '</b> 名<span class="mc"> / 共 ' + r.total + ' 人</span></span>'
+      + '<span class="ms">' + (r.score | 0) + ' 分</span></div>';
+  }).join('') + '</div>';
 }
 /* 本机榜（没连服务器时）也按同样两个维度筛，并按玩家去重 */
 function hallFiltLocal(rows) {
   let a = (rows || []).filter(r => !r.saved);
   if (HALL_DIFF) a = a.filter(r => r.diff === HALL_DIFF);
   if (HALL_BOARD) a = a.filter(r => r.mode === HALL_BOARD);
+  if (HALL_MUT) a = a.filter(r => (r.mut || 'none') === HALL_MUT);
   const seen = new Set(), out = [];
   for (const r of a.slice().sort(hallRank)) { if (seen.has(r.name)) continue; seen.add(r.name); out.push(r); }
   return out;
@@ -6055,9 +6117,13 @@ function showOverlay(kind) {
       '</div>' +
       '<div class="hfilt"><b>难度</b>' + HALL_DIFFS.map(d => '<button data-hd="' + d[0] + '"' + (HALL_DIFF === d[0] ? ' class="on"' : '') + '>' + d[1] + '</button>').join('') + '</div>' +
       '<div class="hfilt"><b>模式</b>' + HALL_BOARDS.map(b => '<button data-hb="' + b[0] + '"' + (HALL_BOARD === b[0] ? ' class="on"' : '') + '>' + b[1] + '</button>').join('') + '</div>' +
-      '<p>当前：<b>' + (HALL_DIFF ? dn(HALL_DIFF) : '全部难度') + ' · ' + (HALL_BOARD ? bn(HALL_BOARD) : '全部模式') + '</b>。排位：<b>总分</b> → <b>最高波次</b>（越大越前）→ 是否通关 → <b>剩余生命</b> → <b>剩余金钱</b> → <b>用时</b>（短者优先）。每个玩家在每个分组只留自己最好的一局，所以换难度/模式换的是另一张榜。</p>' +
+      '<div class="hfilt"><b>挑战</b>' + HALL_MUTS.map(m => '<button data-hm="' + m[0] + '"' + (HALL_MUT === m[0] ? ' class="on"' : '') + '>' + m[1] + '</button>').join('') + '</div>' +
+      '<p>当前：<b>' + (HALL_DIFF ? dn(HALL_DIFF) : '全部难度') + ' · ' + (HALL_BOARD ? bn(HALL_BOARD) : '全部模式')
+        + ' · ' + (HALL_MUT ? (MUTS[HALL_MUT] ? MUTS[HALL_MUT].name : HALL_MUT) : '全部挑战') + '</b>。排位：<b>总分</b> → <b>最高波次</b>（越大越前）→ 是否通关 → <b>剩余生命</b> → <b>剩余金钱</b> → <b>用时</b>（短者优先）。每个玩家在每个「难度 + 模式 + 挑战」分组只留自己最好的一局，所以换个筛选就是另一张榜。</p>' +
       (top.length ? hallRows(top, true) : ('<p style="color:#8b95a3">' + ((HALL_DIFF || HALL_BOARD) ? '这个分组还没有记录，换一个难度/模式看看。' : (isDaily ? '今天还没人打今日挑战，先下手。' : isWeek ? '本周还没有人上榜。打完一局就能进来。' : '榜上还没有人。打完一局，就能把名字刻上去。')) + '</p>')) +
       (top.length ? '<p class="hallnote">点一行，看那一局的终局战场，也能照着这张图再打一局。</p>' : '') +
+      '<div class="mysub">我的排行 <span>难度 + 挑战</span></div>' +
+      '<div id="myRankBox"><p class="hallnote">正在读取…</p></div>' +
       '<p class="hallnote">' + (online ? '在线榜 · 所有玩家共用服务器数据' : '本机榜 · 未配置排行榜服务器，只有这台机器的记录')
       + ' · 档案库共 <b>' + (isDaily ? (HALL_DAILY || []).length + ' 条（今日）' : isWeek ? (HALL_WEEK || []).length + ' 条（本周）' : all.length + ' 条') + '</b></p>' +
       '<div class="go"><button class="big" id="hallBack">返回</button>' +
@@ -6073,6 +6139,13 @@ function showOverlay(kind) {
     ovcard.querySelectorAll('[data-hb]').forEach(btn => {
       btn.onclick = async () => {
         HALL_BOARD = btn.dataset.hb || '';
+        if (online && (HALL_RANGE === 'week' || HALL_RANGE === 'daily')) await hallPull(HALL_RANGE);
+        showOverlay('hall');
+      };
+    });
+    ovcard.querySelectorAll('[data-hm]').forEach(btn => {
+      btn.onclick = async () => {
+        HALL_MUT = btn.dataset.hm || '';
         if (online && (HALL_RANGE === 'week' || HALL_RANGE === 'daily')) await hallPull(HALL_RANGE);
         showOverlay('hall');
       };
@@ -6122,6 +6195,7 @@ function showOverlay(kind) {
       hallFreshAt = Date.now();
       hallPull().then(ok => { if (ok && curOv === 'hall') showOverlay('hall'); });
     }
+    hallMineLoad();
     overlayX(() => { overlay.style.display = 'none'; });
   } else if (kind === 'archive') {
     const online = !!apiBase(), tk = admToken();
