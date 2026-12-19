@@ -38,6 +38,17 @@
   .hide{display:none!important}
   .hint{color:var(--dim);font-size:12px}
   .grid2{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+  /* v1.0.60：参数标签上的「?」气泡 + 默认值 */
+  .cfgl{position:relative;display:block}
+  .q{display:inline-flex;width:14px;height:14px;border-radius:50%;border:1px solid #55607a;color:#9fb0c9;
+     font-size:10px;line-height:1;align-items:center;justify-content:center;margin-left:5px;cursor:help;
+     user-select:none;vertical-align:1px}
+  .q:hover{border-color:#ffb862;color:#ffb862}
+  #cfgTip{position:fixed;display:none;max-width:330px;padding:9px 11px;background:#0d1220;
+     border:1px solid #3c4760;border-radius:8px;color:#cfd8e6;font-size:12px;line-height:1.7;
+     white-space:pre-line;z-index:999;box-shadow:0 10px 26px rgba(0,0,0,.55);pointer-events:none}
+  .df{color:#7f8b9e;font-size:11.5px;margin-left:6px;font-weight:400}
+  .df.chg{color:#ffb862}
   @media(max-width:700px){.grid2{grid-template-columns:1fr}}
 </style>
 </head>
@@ -259,6 +270,7 @@
   </div>
 </div>
 
+<div id="cfgTip"></div>
 <script>
 const $ = id => document.getElementById(id);
 let token = sessionStorage.getItem('fr.admin.token') || '';
@@ -305,6 +317,35 @@ const CFG_LABEL = {
   'bal.upkHard': ['困难维护费', '每多一座每波收 $'],
   'bal.hugPath': ['强制贴路', 'true = $10 以上塔必须紧贴路面']
 };
+/* 每个参数影响哪些玩法（鼠标放到「?」上看）。第一行＝一句话，第二行起＝具体影响 */
+const CFG_TIP = {
+  'diff.*.hp': '乘在每只怪物的基础血量上，不改变赏金。\n影响：所有敌人的耐打程度、单波要打多久、漏怪风险。调高→波次变长、容易漏；调低→一路平推。三档难度、百关、无尽、每日挑战（用 hard 档）全部生效。',
+  'diff.*.cnt': '乘在单波刷怪数量上。\n影响：单波压力、同屏怪数量、赏金总量（杀得多赚得多）、低端机帧率。',
+  'diff.*.money': '新开局的初始资金。\n影响：前 3~4 波能摆几座塔、开局节奏。只对「新开局」生效，已存档的局不追溯。',
+  'diff.*.lives': '新开局的初始生命，漏一只怪扣 1 点。\n影响：整局容错。只对新开局生效，读档不追溯。',
+  'bal.rangeK': '所有塔射程的倍率。\n影响：塔能覆盖几格、弯道卡位的宽度、迷宫怎么画。0.78 ≈ 原版两格；调小会让密集迷宫失效，调大会让长直道变成送分。',
+  'bal.dmgK': '所有塔伤害的倍率，塔面板上的 DPS 数字会同步变化。\n影响：清怪速度、掉落赏金的节奏、后期能否压住高血量波。对「挑战·原版」由 dmgKChal 抵消。',
+  'bal.dmgKChal': '只在「挑战 · 原版」模式生效的火力补偿。\n影响：用来抵消 dmgK，让挑战模式回到原版数值；普通模式完全不受影响。',
+  'bal.hpLin': '每波血量线性增长量：第 n 波 ≈ 1 + hpLin×(n−1) + 指数项。\n影响：中前期曲线陡不陡，最难的是前 10 波还是第 30 波。',
+  'bal.hpExp': '血量指数项 (波数/hpDiv)^hpExp 的幂。\n影响：后期爆炸速度。调到 2 以上，30 波后血量起飞；调到 1 附近曲线接近直线。',
+  'bal.hpDiv': '血量指数项的分母。\n影响：越大曲线越平缓（相当于把指数项往后推），和 hpExp 一起决定「第几波开始肉」。',
+  'bal.hpAll.*': '该难度在所有血量计算之后再乘一次。\n影响：整体难度手感微调，不改曲线形状。想整档变难就动这里，想改节奏动 hpLin/hpExp。',
+  'bal.heavyK.*': '坦克 / 机甲 / BOSS 单独再乘一次血量。\n影响：重甲单位的耐打度，以及 EMP、穿甲、高单发塔的价值；调高会让「只堆轻火力」的打法失效。',
+  'bal.killRate': '赏金 = 敌人自带 reward × 该值。\n影响：经济滚雪球速度、能不能早期铺开、后期是否要卖塔换钱。',
+  'bal.bonusBase': '每清完一波固定发放的资金。\n影响：低难度和前期经济，防止开局卡死；调高等于给所有玩家发低保。',
+  'bal.bonusPerWave': '每波在基础奖励上再叠加的斜率。\n影响：后期收入曲线，决定第 20 波之后还买不买得起新塔。',
+  'bal.hundredCap': '百关模式 40 波之后血量的封顶基准（倍率）。\n影响：百关后期是否会变成「怎么打都打不动」；只影响 hundred 模式。',
+  'bal.bossHpK': 'BOSS 血量的折扣系数，0.8 = BOSS 血量打八折。\n影响：BOSS 波能不能被单点爆发秒掉、需不需要专门留塔位。',
+  'bal.wallPrice': '造价 ≤ 该值的塔被判定成「墙」。\n影响：能不能拿便宜塔封路改道、迷宫玩法是否成立；也会影响维护费与拆塔回收的判定。',
+  'bal.priceWave': '塔价随波次上涨的比例，0 = 永远固定价。\n影响：后期补塔成本、是否要提前规划布局；调高会惩罚「打不过就现场加塔」。',
+  'bal.priceMax': '涨价倍率的上限。\n影响：priceWave 生效后最多贵几倍，防止后期完全买不起。',
+  'bal.heavyKChal': '挑战模式的重装额外系数，预留字段。\n影响：一般保持 1.0；只有想单独加厚挑战里的坦克/机甲时才动。',
+  'bal.upkFree': '百关长征里前 N 座塔免收维护费。\n影响：开局到中期能不能无脑堆塔，超过这个数才开始扣钱。',
+  'bal.upkEasy': '简单档每多一座塔、每波收多少维护费（0 = 免维护）。\n影响：简单档后期是否要拆塔省钱。',
+  'bal.upkNormal': '普通档每多一座塔、每波收多少维护费。\n影响：普通档塔数与经济的平衡点。',
+  'bal.upkHard': '困难档每多一座塔、每波收多少维护费。\n影响：困难档能不能靠堆塔硬顶，是该档最主要的「反堆塔」手段。',
+  'bal.hugPath': 'true = 造价 $10 以上的塔必须紧贴路面。\n影响：布局自由度、能否在远处摆「内圈炮台」；关掉更自由但更容易摆出无敌阵。'
+};
 const CFG_GROUP = {
   diff: ['easy', 'normal', 'hard'],
   bal: ['hpAll', 'heavyK']
@@ -332,19 +373,40 @@ function cfgFields(obj, prefix, filter) {
   }
   return out;
 }
+function cfgTipOf(path) {
+  if (CFG_TIP[path]) return CFG_TIP[path];
+  const seg = path.split('.');
+  for (let i = 1; i < seg.length; i++) {
+    const p2 = seg.map((x, j) => (j === i ? '*' : x)).join('.');
+    if (CFG_TIP[p2]) return CFG_TIP[p2];
+  }
+  return '';
+}
+function cfgDefAt(path) {
+  if (!cfgDef) return undefined;
+  let o = cfgDef;
+  for (const k of path.split('.')) { if (!o || typeof o !== 'object') return undefined; o = o[k]; }
+  return o;
+}
 function cfgInput(f) {
   const lb = cfgLabelOf(f.path, f.leaf);
+  const tip = cfgTipOf(f.path);
+  const dv = cfgDefAt(f.path);
+  const hasDef = dv !== undefined && dv !== null;
+  const changed = hasDef && String(dv) !== String(f.val) && Number(dv) !== Number(f.val);
+  const dft = hasDef ? '<span class="df' + (changed ? ' chg' : '') + '">默认 ' + dv + (changed ? ' · 已改' : '') + '</span>' : '';
+  const qb = tip ? '<span class="q" data-tip="' + esc(tip) + '">?</span>' : '';
   const DIM = ['easy', 'normal', 'hard', 'tank', 'robot', 'boss'];
   const seg = f.path.split('.');
   const en = f.parent ? f.parent + '.' + f.leaf
     : (DIM.indexOf(f.leaf) >= 0 && seg.length >= 3 ? seg[seg.length - 2] + '.' + f.leaf : f.leaf);
   const name = (CFG_NAMES[f.leaf] ? CFG_NAMES[f.leaf] + ' · ' : '') + lb[0] + '（' + en + '）';
   if (typeof f.val === 'boolean') {
-    return '<div><label title="' + lb[1] + '">' + esc(name) + '</label><select data-cfg="' + f.path + '">' +
+    return '<div><label class="cfgl" title="' + esc(lb[1]) + '">' + esc(name) + qb + dft + '</label><select data-cfg="' + f.path + '">' +
       '<option value="true"' + (f.val ? ' selected' : '') + '>true（开启）</option>' +
       '<option value="false"' + (!f.val ? ' selected' : '') + '>false（关闭）</option></select></div>';
   }
-  return '<div><label title="' + esc(lb[1]) + '">' + esc(name) + '</label>' +
+  return '<div><label class="cfgl" title="' + esc(lb[1]) + '">' + esc(name) + qb + dft + '</label>' +
     '<input data-cfg="' + f.path + '" type="number" step="any" value="' + f.val + '"></div>';
 }
 function renderCfg(c) {
@@ -371,6 +433,43 @@ function renderCfg(c) {
   $('cfgBody').innerHTML = out.join('');
   $('cfgVer').textContent = '版本 ' + (c.ver || '-');
 }
+/* 改了哪个输入框，就把那格的「默认 x」立刻标成橙色「已改」，不用等保存 */
+function cfgMarkDirty(el) {
+  const box = el.closest('div'); const df = box && box.querySelector('.df');
+  if (!df) return;
+  const dv = cfgDefAt(el.getAttribute('data-cfg'));
+  if (dv === undefined) return;
+  const val = el.tagName === 'SELECT' ? (el.value === 'true') : Number(el.value);
+  const chg = String(dv) !== String(val) && Number(dv) !== Number(val);
+  df.textContent = '默认 ' + dv + (chg ? ' · 已改' : '');
+  df.classList.toggle('chg', chg);
+}
+/* 「?」气泡：固定定位浮层，自动夹在视口内，不会被卡片或表格裁掉 */
+(function cfgTipWire() {
+  const tip = document.getElementById('cfgTip');
+  if (!tip) return;
+  const show = el => {
+    const txt = el.getAttribute('data-tip'); if (!txt) return;
+    tip.textContent = txt; tip.style.display = 'block';
+    const r = el.getBoundingClientRect(), w = tip.offsetWidth, h = tip.offsetHeight;
+    let x = r.left + r.width / 2 - w / 2;
+    x = Math.max(8, Math.min(x, window.innerWidth - w - 8));
+    let y = r.bottom + 8;
+    if (y + h > window.innerHeight - 8) y = Math.max(8, r.top - h - 8);
+    tip.style.left = x + 'px'; tip.style.top = y + 'px';
+  };
+  const hide = () => { tip.style.display = 'none'; };
+  document.addEventListener('mouseover', e => { const q = e.target.closest && e.target.closest('.q'); if (q) show(q); });
+  document.addEventListener('mouseout', e => { if (e.target.closest && e.target.closest('.q')) hide(); });
+  /* 滚动时跟着挪，而不是直接藏掉（hover 时浏览器常会自动滚动把它带进视口） */
+  window.addEventListener('scroll', () => {
+    if (tip.style.display !== 'block') return;
+    const q = document.querySelector('.q:hover');
+    if (q) show(q); else hide();
+  }, true);
+})();
+document.addEventListener('input', e => { if (e.target && e.target.getAttribute && e.target.getAttribute('data-cfg')) cfgMarkDirty(e.target); });
+document.addEventListener('change', e => { if (e.target && e.target.getAttribute && e.target.getAttribute('data-cfg')) cfgMarkDirty(e.target); });
 
 async function loadCfg() {
   const r = await api('/api/admin/config');
