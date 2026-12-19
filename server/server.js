@@ -28,7 +28,7 @@ const crypto = require('node:crypto');
 const tls = require('node:tls');
 
 /* 服务端版本：与 index.html 里的 GAME_VER 一起由 deploy/release.sh 自动改 */
-const SERVER_VER = '1.0.63';
+const SERVER_VER = '1.0.64';
 const PORT = +(process.env.PORT || 8787);
 const DB_PATH = process.env.DB_PATH || path.join(__dirname, 'data', 'hall.db');
 const ADMIN_ACC = process.env.ADMIN_ACC || 'admin';
@@ -708,7 +708,9 @@ const server = http.createServer(async (req, res) => {
     if (p === '/api/version' && req.method === 'GET') {
       const v = gameVerInfo();
       res.setHeader('Cache-Control', 'no-store');
-      return okJson(res, { ok: true, server: SERVER_VER, game: v.ver, index_mtime: v.mtime, index_size: v.size, time: now() });
+      /* mail_ready：配没配发件箱授权码。前端用它决定要不要显示「本机自用」那类开发提示 */
+      return okJson(res, { ok: true, server: SERVER_VER, game: v.ver, index_mtime: v.mtime, index_size: v.size,
+        dev: !!DEV_SHOW_CODE, time: now() });
     }
 
     /* v1.0.59：告诉前端「你是谁」——公网 IP 后两段 + 合成后的游客名，前端拿它当默认昵称 */

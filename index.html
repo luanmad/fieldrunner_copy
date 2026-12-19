@@ -297,6 +297,12 @@
   .hide{display:none!important}
   .acmsg{margin:8px 0 0;font-size:12.5px;line-height:1.5;color:#ff9b8a;min-height:0}
   .acmsg.ok{color:#8ad86f}
+  /* v1.0.64：发码结果放在「注册并登录」按钮旁，比 toast 显眼 */
+  .acstat{display:none;margin:2px 0 0;padding:9px 11px;border-radius:8px;font-size:13px;line-height:1.5;
+    border:1px solid transparent;white-space:pre-line}
+  .acstat.ok{display:block;background:rgba(74,170,80,.14);border-color:rgba(120,220,130,.5);color:#a6f0a2}
+  .acstat.err{display:block;background:rgba(220,80,70,.13);border-color:rgba(255,120,110,.45);color:#ffb3aa}
+  .acstat:empty{display:none}
   .acmsg:empty{display:none}
   .accttabs{display:flex;gap:6px;margin:10px 0 4px}
   .accttabs button{flex:1;font-size:13px;padding:7px 4px}
@@ -687,7 +693,7 @@
    纯原生 Canvas 2D + 无第三方依赖，单文件可运行
    ========================================================= */
 /* 版本号：发版脚本 deploy/release.sh 只改这一行，页面、/api/version、后台都读它 */
-const GAME_VER = '1.0.63';
+const GAME_VER = '1.0.64';
 const TILE = 48, COLS = 20, ROWS = 12;
 const W = COLS * TILE, H = ROWS * TILE;
 const GATE = { c: COLS - 1, r: 6 };
@@ -5403,6 +5409,13 @@ async function guestResolve() {           // 服务端有公网 IP，名字以�
   } catch (e) {}
 }
 document.addEventListener('DOMContentLoaded', () => { setTimeout(guestResolve, 700); });
+/* 开发模式标志（/api/version 的 dev，服务端由 DEV_SHOW_CODE 决定）：
+   只有开发环境才显示「没配发件箱会把验证码填进来」这类提示，生产上看不到。 */
+let DEV_MODE = false;
+setTimeout(async () => {
+  if (!apiBase()) return;
+  try { const j = await apiJson('/api/version'); if (j && j.ok) DEV_MODE = j.dev === true; } catch (e) {}
+}, 800);
 function playerName() {
   try { return (localStorage.getItem(PLAYER_KEY) || localStorage.getItem('fr.slot.who') || '').trim(); } catch (e) { return ''; }
 }
@@ -6215,8 +6228,17 @@ function showOverlay(kind) {
     const acctBack = () => acctExit();
     const acTry = fn => { Promise.resolve().then(fn).catch(e => acSay('连不上本机服务：' + (e && e.message ? e.message : e) + '。服务没起就双击 start.command，再刷新页面')); };
     const acSay = (txt, ok) => {
-      const el = document.getElementById('acMsg');
-      if (el) { el.textContent = txt; el.className = 'acmsg' + (ok ? ' ok' : ''); }
+      /* v1.0.64：注册 / 找回密码页把结果贴在提交按钮上方（明显），登录页仍用 acmsg。
+         顺便修了原来三个面板共用 id="acMsg"、消息总写到登录页那个隐藏元素的问题。 */
+      const regEl = document.getElementById('acPReg'), forEl = document.getElementById('acPForgot');
+      const isReg = regEl && !regEl.classList.contains('hide');
+      const isFor = forEl && !forEl.classList.contains('hide');
+      const st = document.getElementById(isReg ? 'acStatR' : (isFor ? 'acStatF' : ''));
+      if (st) { st.textContent = txt; st.className = 'acstat ' + (ok ? 'ok' : 'err'); }
+      else {
+        const el = document.getElementById(isReg ? 'acMsgR' : (isFor ? 'acMsgF' : 'acMsgL'));
+        if (el) { el.textContent = txt; el.className = 'acmsg' + (ok ? ' ok' : ''); }
+      }
       toast(txt);
     };
     const loadCap = img => {
@@ -6351,7 +6373,7 @@ function showOverlay(kind) {
       '<input id="lgPwd" type="password" maxlength="64" placeholder="密码" autocomplete="off">' +
       '<div class="capwrap"><input id="lgCap" maxlength="4" placeholder="图形码" style="flex:1" autocomplete="off"><img class="capimg" id="capL" alt="验证码"></div>' +
       '<div class="row"><button class="btn" id="lgGo">登录</button></div>' +
-      '<div class="acmsg" id="acMsg"></div></div></div>' +
+      '<div class="acmsg" id="acMsgL"></div></div></div>' +
 
       '<div id="acPReg" class="hallsave hide" style="margin-top:8px">' +
       '<div class="row" style="flex-direction:column;align-items:stretch;gap:8px">' +
@@ -6361,9 +6383,10 @@ function showOverlay(kind) {
       '<input id="rgPwd2" type="password" maxlength="64" placeholder="再输一次密码" autocomplete="off">' +
       '<div class="capwrap"><input id="rgCap" maxlength="4" placeholder="图形码" style="flex:1" autocomplete="off"><img class="capimg" id="capR" alt="验证码"></div>' +
       '<div class="capwrap"><input id="rgCode" maxlength="6" placeholder="邮箱验证码" style="flex:1" autocomplete="off"><button class="btn" id="rgSend" style="flex:0 0 auto">发验证码</button></div>' +
+      '<div class="acstat" id="acStatR"></div>' +
       '<div class="row"><button class="btn" id="rgGo">注册并登录</button></div>' +
-      '<div class="acmsg" id="acMsg"></div></div>' +
-      '<p class="hallnote">没配发件箱时会直接把验证码填进来（本机自用阶段）。</p></div>' +
+      '<div class="acmsg" id="acMsgR"></div></div>' +
+      (DEV_MODE ? '<p class="hallnote">本机自用阶段：没配发件箱时验证码会直接填进来。</p>' : '') + '</div>' +
 
       '<div id="acPForgot" class="hallsave hide" style="margin-top:8px">' +
       '<div class="row" style="flex-direction:column;align-items:stretch;gap:8px">' +
@@ -6371,8 +6394,9 @@ function showOverlay(kind) {
       '<div class="capwrap"><input id="fpCap" maxlength="4" placeholder="图形码" style="flex:1" autocomplete="off"><img class="capimg" id="capF" alt="验证码"></div>' +
       '<div class="capwrap"><input id="fpCode" maxlength="6" placeholder="邮箱验证码" style="flex:1" autocomplete="off"><button class="btn" id="fpSend" style="flex:0 0 auto">发验证码</button></div>' +
       '<input id="fpPwd" type="password" maxlength="64" placeholder="新密码（8 位以上，字母+数字）" autocomplete="off">' +
+      '<div class="acstat" id="acStatF"></div>' +
       '<div class="row"><button class="btn" id="fpGo">重置并登录</button></div>' +
-      '<div class="acmsg" id="acMsg"></div></div></div>' +
+      '<div class="acmsg" id="acMsgF"></div></div></div>' +
 
       '<div class="go"><button class="big" id="acBack">返回</button></div>' +
       '<p class="hallnote">不注册也能玩：存档只在本机、成绩要在结算时留名才进 PK 榜。</p>';
@@ -6421,8 +6445,8 @@ function showOverlay(kind) {
           scene, email, captchaId: capImg.dataset.id, captchaCode: capInput.value }) });
         if (j && j.ok) {
           tkStore[scene] = j.ticket || '';
-          if (j.code) { codeInput.value = j.code; acSay('本机模式：验证码 ' + j.code + '（已自动填入）'); }
-          else acSay('验证码已发到邮箱，5 分钟内有效');
+          if (j.code) { codeInput.value = j.code; acSay('本机模式：验证码 ' + j.code + '（已自动填入）', true); }
+          else acSay('验证码已发到 ' + (j.to || '你的邮箱') + '，5 分钟内有效', true);
           loadCap(capImg);
           startCool(btn, 60); return;
         }
