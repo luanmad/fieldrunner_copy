@@ -10,6 +10,7 @@
    ============================================================ */
 'use strict';
 const crypto = require('node:crypto');
+const { maskMail } = require('./mask');
 
 const MAX_FAIL_WINDOW = 24 * 3600 * 1000;
 
@@ -304,9 +305,7 @@ module.exports = function setup(ctx) {
     const user = db.prepare('SELECT * FROM users WHERE email_norm = ?').get(email) || null;
     if (scene === 'register' && user) return fail(res, '这个邮箱已经注册过了，直接登录就行', 409);
     if (scene === 'reset' && !user) {
-      const at2 = email.lastIndexOf('@');
-      const out = { ok: true, expiresIn: 300, delivered: false,
-        to: at2 > 0 ? (email.slice(0, Math.min(3, at2)) + '***' + email.slice(at2)) : email, exists: false };
+      const out = { ok: true, expiresIn: 300, delivered: false, to: maskMail(email), exists: false };
       if (DEV_SHOW_CODE) out.devCode = 'none';
       return json(res, out);
     }
@@ -327,9 +326,7 @@ module.exports = function setup(ctx) {
     tickets.set(tk, { email, scene, exp: now() + 300 * 1000 });
     if (tickets.size > 5000) tickets.clear();
     /* v1.0.64：把「发到哪个邮箱」回给前端（打码），页面直接显示，不用再猜 */
-    const at = email.lastIndexOf('@');
-    const toMasked = at > 0 ? (email.slice(0, Math.min(3, at)) + '***' + email.slice(at)) : email;
-    const out = { ok: true, expiresIn: 300, delivered, ticket: tk, to: toMasked };
+    const out = { ok: true, expiresIn: 300, delivered, ticket: tk, to: maskMail(email) };
     if (!delivered || DEV_SHOW_CODE) out.code = code;
     return json(res, out);
   }

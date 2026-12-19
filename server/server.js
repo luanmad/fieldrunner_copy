@@ -28,7 +28,7 @@ const crypto = require('node:crypto');
 const tls = require('node:tls');
 
 /* 服务端版本：与 index.html 里的 GAME_VER 一起由 deploy/release.sh 自动改 */
-const SERVER_VER = '1.0.64';
+const SERVER_VER = '1.0.65';
 const PORT = +(process.env.PORT || 8787);
 const DB_PATH = process.env.DB_PATH || path.join(__dirname, 'data', 'hall.db');
 const ADMIN_ACC = process.env.ADMIN_ACC || 'admin';
@@ -583,15 +583,9 @@ const lastCodeAt = { t: 0 };
 const lastBindCode = { t: 0 };
 const EMAIL_RE = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
 
-/* 邮箱打码：luanmad_okppt@163.com → lua***@163.com（够认出是哪个信箱，又不全公开） */
-function maskMail(addr) {
-  const s = String(addr || '');
-  const at = s.lastIndexOf('@');
-  if (at <= 0) return s;
-  const u = s.slice(0, at), d = s.slice(at);
-  const keep = u.length <= 2 ? 1 : Math.min(3, u.length - 1);
-  return u.slice(0, keep) + '***' + d;
-}
+/* 邮箱打码统一走 mask.js */
+/* 打码规则见 mask.js（v1.0.65 起改为头 4 + 尾 4，短邮箱固定 4 星） */
+const { maskMail } = require('./mask');
 
 async function issueCode(ip, reason) {
   if (now() - lastCodeAt.t < 60000) return { error: '发得太频繁，请 1 分钟后再试' };
@@ -866,7 +860,7 @@ const server = http.createServer(async (req, res) => {
       const t = newToken();
       sessions.set(t, { exp: now() + 12 * 3600 * 1000 });
       audit(ip, 'login', true, acc);
-      return okJson(res, { ok: true, token: t, email: mask(a.email || ADMIN_EMAIL) });
+      return okJson(res, { ok: true, token: t, email: maskMail(a.email || ADMIN_EMAIL) });
     }
 
     /* 管理员：发送验证码（登录被锁 / 找回密码） */
@@ -960,7 +954,7 @@ const server = http.createServer(async (req, res) => {
       const a = getAdmin();
       const email = (a.email || '').trim();
       return okJson(res, {
-        ok: true, acc: a.acc, email, emailMasked: email ? mask(email) : '',
+        ok: true, acc: a.acc, email, emailMasked: email ? maskMail(email) : '',
         hasEmail: !!email, verified: !!(a.email_verified | 0), mailReady: !!mailCfg().pass
       });
     }
@@ -1000,7 +994,7 @@ const server = http.createServer(async (req, res) => {
       db.prepare('UPDATE admin SET email = ?, email_verified = 1, bind_code = NULL, bind_exp = 0, bind_email = NULL, updated = ? WHERE id = 1')
         .run(email, now());
       audit(ip, 'admin:bind-email', true, email);
-      return okJson(res, { ok: true, email, emailMasked: mask(email) });
+      return okJson(res, { ok: true, email, emailMasked: maskMail(email) });
     }
 
     /* 管理员：档案库全部记录 */
@@ -1330,13 +1324,6 @@ const server = http.createServer(async (req, res) => {
     return okJson(res, { ok: false, error: String(e.message || e) }, 500);
   }
 });
-
-function mask(s) {
-  const a = String(s || '');
-  const i = a.indexOf('@');
-  if (i <= 1) return a;
-  return a[0] + '***' + a.slice(i);
-}
 
 /* 端口被占用 / 无权限时给出可操作的提示，而不是甩一屏 stack（systemd 里更好排查） */
 server.on('error', (err) => {
