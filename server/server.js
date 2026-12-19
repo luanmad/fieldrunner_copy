@@ -28,7 +28,7 @@ const crypto = require('node:crypto');
 const tls = require('node:tls');
 
 /* 服务端版本：与 index.html 里的 GAME_VER 一起由 deploy/release.sh 自动改 */
-const SERVER_VER = '1.0.60';
+const SERVER_VER = '1.0.61';
 const PORT = +(process.env.PORT || 8787);
 const DB_PATH = process.env.DB_PATH || path.join(__dirname, 'data', 'hall.db');
 const ADMIN_ACC = process.env.ADMIN_ACC || 'admin';
@@ -572,6 +572,16 @@ const lastCodeAt = { t: 0 };
 const lastBindCode = { t: 0 };
 const EMAIL_RE = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
 
+/* 邮箱打码：luanmad_okppt@163.com → lua***@163.com（够认出是哪个信箱，又不全公开） */
+function maskMail(addr) {
+  const s = String(addr || '');
+  const at = s.lastIndexOf('@');
+  if (at <= 0) return s;
+  const u = s.slice(0, at), d = s.slice(at);
+  const keep = u.length <= 2 ? 1 : Math.min(3, u.length - 1);
+  return u.slice(0, keep) + '***' + d;
+}
+
 async function issueCode(ip, reason) {
   if (now() - lastCodeAt.t < 60000) return { error: '发得太频繁，请 1 分钟后再试' };
   lastCodeAt.t = now();
@@ -589,7 +599,8 @@ async function issueCode(ip, reason) {
     if (/550|permission/i.test(e.message)) console.log('  提示：163 需要开启 SMTP 服务、授权码必须是最新生成的；发信 IP 被风控也会报这个。');
     console.log('[验证码]', code, '（在后台配好发件箱后会发到 ' + (a.email || mailCfg().to) + '）');
   }
-  const out = { ok: true, mailed };
+  /* v1.0.61：把「发到哪个邮箱」一起回给前端，页面上直接提示，不用猜 */
+  const out = { ok: true, mailed, to: maskMail(target), to_domain: String(target).split('@')[1] || '' };
   if (DEV_SHOW_CODE || !mailCfg().pass) out.code = code;   // 开发版：验证码直接显示在页面上
   return out;
 }

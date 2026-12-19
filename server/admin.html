@@ -74,7 +74,7 @@
         （先 <code>systemctl stop fr-game</code>，改完再 start），会重置密码并清零错误次数。</p>
     </div>
     <div id="codeBox" class="hide">
-      <label>邮箱验证码</label>
+      <label>邮箱验证码<span class="hint" id="codeTo" style="margin-left:8px;font-weight:400"></span></label>
       <div class="row" style="margin-top:0">
         <input id="code" placeholder="6 位数字" style="flex:1;min-width:140px" autocomplete="off">
         <button id="btnSendCode">发送验证码</button>
@@ -526,8 +526,8 @@ $('btnLogin').onclick = async () => {
   const r = await api('/api/admin/login', { method: 'POST', body: JSON.stringify({ acc: $('acc').value, pwd: $('pwd').value }) });
   if (r.ok) { token = r.token; sessionStorage.setItem('fr.admin.token', token); $('resetBox').classList.add('hide'); showPanel(true); }
   else if (r.need === 'code') {
-    $('pwdBox').classList.add('hide'); $('codeBox').classList.remove('hide');
-    say('msg1', '密码错误 ' + r.fail + ' 次，需要用邮箱验证码登录。', false);
+    $('pwdBox').classList.add('hide'); $('codeBox').classList.remove('hide'); restoreCodeTo();
+    say('msg1', '密码错误 ' + r.fail + ' 次，需要用邮箱验证码登录（点「发送验证码」，会提示发到哪个邮箱）。', false);
   } else say('msg1', '账号或密码不对（已错 ' + (r.fail || 1) + ' 次）', false);
 };
 
@@ -536,18 +536,34 @@ $('btnLogin').onclick = async () => {
 $('code').onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); $('btnCodeLogin').click(); } };
 $('newPwd').onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); $('btnReset').click(); } };
 
+function restoreCodeTo() {
+  try { const t = sessionStorage.getItem('fr.admin.codeTo'); if (t) showCodeTo(t, true); } catch (e) {}
+}
 $('btnForgot').onclick = () => {
-  $('pwdBox').classList.add('hide'); $('codeBox').classList.remove('hide');
+  $('pwdBox').classList.add('hide'); $('codeBox').classList.remove('hide'); restoreCodeTo();
   $('resetBox').classList.remove('hide');
   say('msg1', '先点「发送验证码」，收到后填验证码和新密码，点「重置密码」。', true);
 };
 $('btnBackPwd').onclick = () => { $('pwdBox').classList.remove('hide'); $('codeBox').classList.add('hide'); };
 
+/* v1.0.61：发码后明确告诉玩家/管理员「发到哪个邮箱」，发不出去也说清楚 */
+function showCodeTo(to, mailed) {
+  const el = $('codeTo');
+  if (!el) return;
+  el.textContent = to ? ('收码邮箱：' + to + (mailed ? '' : ' · 邮件没发出去，见服务器日志')) : '';
+}
 $('btnSendCode').onclick = async () => {
   const r = await api('/api/admin/code', { method: 'POST', body: JSON.stringify({ reason: 'login' }) });
   if (r.ok) {
-    if (r.code) { $('code').value = r.code; say('msg1', '开发模式：验证码 ' + r.code + '（已自动填入，10 分钟内有效）', true); }
-    else say('msg1', '验证码已发到收码邮箱（10 分钟内有效）', true);
+    showCodeTo(r.to, r.mailed);
+    try { sessionStorage.setItem('fr.admin.codeTo', r.to || ''); } catch (e) {}
+    if (r.code) {
+      $('code').value = r.code;
+      say('msg1', '开发模式：验证码 ' + r.code + '（已自动填入，10 分钟内有效）'
+        + (r.to ? ' · 目标邮箱 ' + r.to : ''), true);
+    } else if (r.mailed) say('msg1', '验证码已发到 ' + (r.to || '收码邮箱') + '（10 分钟内有效）', true);
+    else say('msg1', '验证码生成了但邮件没发出去（发件箱授权码 / 风控问题），目标邮箱 ' + (r.to || '未绑定')
+      + '；可在服务器日志里看验证码', false);
   }
   else say('msg1', r.error || '发送失败', false);
 };
