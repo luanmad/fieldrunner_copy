@@ -693,7 +693,7 @@
    纯原生 Canvas 2D + 无第三方依赖，单文件可运行
    ========================================================= */
 /* 版本号：发版脚本 deploy/release.sh 只改这一行，页面、/api/version、后台都读它 */
-const GAME_VER = '1.0.68';
+const GAME_VER = '1.0.69';
 const TILE = 48, COLS = 20, ROWS = 12;
 const W = COLS * TILE, H = ROWS * TILE;
 const GATE = { c: COLS - 1, r: 6 };
@@ -6680,6 +6680,7 @@ function showOverlay(kind) {
       '<div class="setrow"><span>性能</span><button class="switch ' + (CFG.perf ? 'on' : '') + '" id="cPerf">' + (CFG.perf ? '性能' : '画质') + '</button><em style="width:auto">画质 = 全部效果；性能 = 卡时自动省软影/等级环/粒子（帧率更稳）</em></div>' +
       '<div class="setrow"><span>分享</span><button class="switch" id="cShare">分享本页</button><em style="width:auto">复制游戏链接，或用系统分享发给好友</em></div>' +
       '<div class="setrow"><span>音色</span><button class="switch ' + (CFG.smp !== 0 ? 'on' : '') + '" id="cSmp">' + (CFG.smp !== 0 ? '采样' : '合成') + '</button><em style="width:auto">枪炮用录音样本（更真实）；关掉回合成音</em></div>' +
+      '<div class="setrow"><span>打击感</span><button class="switch ' + (isPhoneAudio() ? 'on' : '') + '" id="cPunch">' + ({'1':'增强','0':'关闭'}[String(CFG.phone||'auto')] || '自动') + '</button><em style="width:auto">手机小喇叭会把低频吃掉，自动给枪炮补谐波；电脑外放选「关闭」= 原音色</em></div>' +
       '<div class="setrow"><span>屏幕</span><button class="switch" id="cFs">全屏横屏</button><button class="switch" id="cFsExit">退出全屏</button><em style="width:auto">iPhone 点「分享 → 添加到主屏幕」，从图标打开即全屏</em></div>' +
       '<div class="setrow"><span>账号</span><button class="switch" id="cAcct">' + (acctOn() ? '个人设置' : '登录 / 注册') + '</button><em style="width:auto">' + (acctOn() ? hallEsc(acctNick()) + ' · 改密码、资料、存档同步' : '登录后云端存档、成绩自动上榜') + '</em></div>' +
       '<div class="setrow"><span>新手教学</span><button class="switch" id="cTut">重看教学</button><em style="width:auto">从头再走一遍规则与布局引导（会重开这一局）</em></div>' +
@@ -6695,6 +6696,14 @@ function showOverlay(kind) {
       e.target.classList.toggle('on', CFG.smp !== 0);
       e.target.textContent = CFG.smp !== 0 ? '采样' : '合成';
       sfx('click');
+    };
+    document.getElementById('cPunch').onclick = (e) => {
+      const cur = String(CFG.phone || 'auto');
+      CFG.phone = cur === 'auto' ? '1' : (cur === '1' ? '0' : 'auto');
+      saveCfg(); applyPunch();
+      e.target.textContent = ({ '1': '增强', '0': '关闭' }[String(CFG.phone)] || '自动');
+      e.target.classList.toggle('on', isPhoneAudio());
+      ac(); sfx('click');
     };
     document.getElementById('cPerf').onclick = (e) => {
       CFG.perf = CFG.perf ? 0 : 1; saveCfg();
@@ -7206,6 +7215,54 @@ let sfxGain = null, musicGain = null, musicTimer = null, musicStep = 0, musicNex
 function ensureAudioSession() {
   try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch (e) {}
 }
+/* ---------- 打击感：手机外放补偿（v1.0.69）----------
+   MacBook Pro 的外放能重放 60~120Hz，低频「砰」是打击感的主体；
+   手机小喇叭这段基本发不出来，同一套音效听上去就变薄、没力度。
+   做法：并联一条「软削波 → 高频补偿」支路（湿声），把低频塞进削波生成谐波，
+   让 200~800Hz 也有能量；干声原样保留，电脑上把湿声关掉即可 100% 还原老音色。 */
+let PUNCH = null;   // { dry, wet, shaper, shelf }
+function punchCurve(drive) {
+  const n = 1024, c = new Float32Array(n), k = 1 / Math.tanh(drive);
+  for (let i = 0; i < n; i++) {
+    const x = (i / (n - 1)) * 2 - 1;
+    c[i] = Math.tanh(x * drive) * k;
+  }
+  return c;
+}
+function isPhoneAudio() {
+  const v = String(CFG.phone || 'auto');
+  if (v === '1') return true;
+  if (v === '0') return false;
+  const ua = navigator.userAgent || '';
+  const mobileUA = /Android|iPhone|iPad|iPod|Mobile/i.test(ua);
+  const coarse = !!(window.matchMedia && window.matchMedia('(pointer: coarse)').matches);
+  return mobileUA || (coarse && Math.min(innerWidth, innerHeight) < 820);
+}
+function buildPunchChain(a, comp, out) {
+  try {
+    const dry = a.createGain(), wet = a.createGain();
+    const shaper = a.createWaveShaper();
+    shaper.curve = punchCurve(2.4);
+    shaper.oversample = '2x';
+    const shelf = a.createBiquadFilter();
+    shelf.type = 'highshelf'; shelf.frequency.value = 1100; shelf.gain.value = 4.5;   // 补回外放的高频「脆」
+    /* 混音总线电平只有 -30dB 左右（RMS≈0.04），不先推一把进削波还是线性的，谐波出不来 */
+    const drive = a.createGain(); drive.gain.value = 10;
+    /* 削波只生成奇次谐波，再给 400Hz 一个峰抬一把，手机外放才有「砰砰」的中频厚度 */
+    const mid = a.createBiquadFilter(); mid.type = 'peaking'; mid.frequency.value = 400; mid.Q.value = 0.8; mid.gain.value = 5;
+    const trim = a.createGain(); trim.gain.value = 0.11;
+    comp.connect(dry); dry.connect(out);
+    comp.connect(drive); drive.connect(shaper); shaper.connect(mid); mid.connect(shelf); shelf.connect(trim); trim.connect(wet); wet.connect(out);
+    PUNCH = { dry, wet, shaper, shelf, trim };
+    applyPunch();
+  } catch (e) { PUNCH = null; comp.connect(out); }
+}
+function applyPunch() {
+  if (!PUNCH) return;
+  const on = isPhoneAudio();
+  PUNCH.dry.gain.value = on ? 0 : 1;
+  PUNCH.wet.gain.value = on ? 1 : 0;
+}
 function ac() {
   ensureAudioSession();
   if (!actx) {
@@ -7219,7 +7276,8 @@ function ac() {
       comp.threshold.value = -18; comp.knee.value = 22; comp.ratio.value = 6;
       comp.attack.value = 0.004; comp.release.value = 0.18;
       sfxGain = actx.createGain(); sfxGain.gain.value = 0.85 * (CFG.sfx ?? 1);
-      comp.connect(sfxGain); sfxGain.connect(actx.destination);
+      buildPunchChain(actx, comp, sfxGain);   // v1.0.69：手机外放走一条补偿支路
+      sfxGain.connect(actx.destination);
       musicGain = actx.createGain(); musicGain.gain.value = 0;
       musicGain.connect(actx.destination);
       master = comp;
@@ -7506,6 +7564,7 @@ function applyCfg() {
   if (sfxGain) sfxGain.gain.value = 0.85 * CFG.sfx;
   if (musicGain) musicGain.gain.value = CFG.music * 0.42;
   if (G) G.particles = CFG.particles;
+  if (typeof applyPunch === 'function') applyPunch();   // v1.0.69：设置改动后同步干/湿声
 }
 
 /* =========================================================
