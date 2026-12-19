@@ -1,7 +1,7 @@
 /* 坚守阵地复刻版 · Service Worker
    策略：页面导航网络优先（拿到新版就换），静态资源缓存优先后台更新；/api/ 一律不缓存。
    发版时 deploy/release.sh 会把 fr-<版本> 换掉，旧缓存自动清理。 */
-const CACHE = 'fr-1.0.65';
+const CACHE = 'fr-1.0.66';
 const SHELL = ['./', './icon-192.png', './icon-512.png', './assets/sprite-atlas.png'];
 
 self.addEventListener('install', e => {

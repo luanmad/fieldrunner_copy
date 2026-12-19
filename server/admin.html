@@ -72,7 +72,8 @@
         <button class="pri" id="btnLogin">登录</button>
         <button class="ghost" id="btnForgot">忘记密码</button>
       </div>
-      <p class="hint" style="margin:10px 0 0">忘了密码、或发件箱发不出邮件时，在服务器上执行：
+      <!-- v1.0.66：这行带默认密码，只在开发环境显示（/api/version 的 dev=true），生产默认隐藏 -->
+      <p class="hint" id="resetHint" style="margin:10px 0 0;display:none">忘了密码、或发件箱发不出邮件时，在服务器上执行：
         <code>sudo -u okppt node server.js --reset-admin --pwd=Admin@123456</code>
         （先 <code>systemctl stop fr-game</code>，改完再 start），会重置密码并清零错误次数。</p>
     </div>
@@ -864,6 +865,8 @@ if (token) showPanel(true);
   if (!el) return;
   /* v1.0.58：必须带 APPBASE，站点挂在子路径时 '/api/version' 会打到根目录 404（页面显示「读取失败」） */
   fetch(APPBASE + '/api/version', { cache: 'no-store' }).then(r => r.json()).then(j => {
+    const rh = document.getElementById('resetHint');
+    if (rh) rh.style.display = j && j.dev === true ? '' : 'none';   // 开发提示只在开发环境出现
     if (!j || !j.ok) { el.textContent = '版本：读取失败'; return; }
     const t = j.index_mtime ? new Date(j.index_mtime * 1000).toLocaleString('zh-CN') : '未知';
     const same = j.game && j.server && j.game === j.server;
