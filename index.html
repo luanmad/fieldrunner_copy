@@ -217,6 +217,17 @@
   .rpbar input[type=range]{flex:1;accent-color:#ee7d1e;}
   .halltabs{display:flex;align-items:center;gap:8px;margin:2px 0 10px;flex-wrap:wrap;}
   .halltabs em{font-style:normal;color:#8b95a3;font-size:11.5px;}
+  .rplist{display:flex;flex-direction:column;gap:8px;margin:10px 0 6px;}
+  .rpitem{display:flex;flex-direction:column;gap:4px;padding:9px 11px;border-radius:11px;border:1px solid #3a4450;background:rgba(20,26,32,.72);}
+  .rpitem b{font-size:13px;color:#eaf2fa;}
+  .rpitem i{font-style:normal;font-size:11px;color:#8b95a3;font-weight:600;}
+  .rpitem .row{display:flex;gap:8px;margin-top:2px;}
+  .rpitem .btn{padding:5px 12px;font-size:12px;}
+  .hfilt{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin:0 0 8px;}
+  .hfilt b{font-size:11.5px;color:#8b95a3;font-weight:700;min-width:34px;}
+  .hfilt button{padding:4px 10px;border-radius:8px;font-size:11.5px;font-weight:700;color:#c6d3e0;
+    background:rgba(22,28,35,.8);border:1px solid #3c4754;cursor:pointer;}
+  .hfilt button.on{color:#1b1206;background:#ffc46a;border-color:#ffc46a;}
   /* v1.0.48：结算页「分享成绩卡」放大成次级主按钮（原来和「换个地图」同款小灰钮，根本看不见） */
   #overlay .shareBtn{font:inherit;font-size:13.5px;font-weight:800;cursor:pointer;color:#ffd166;
     background:linear-gradient(180deg,rgba(255,209,102,.20),rgba(255,209,102,.06));
@@ -693,7 +704,7 @@
    纯原生 Canvas 2D + 无第三方依赖，单文件可运行
    ========================================================= */
 /* 版本号：发版脚本 deploy/release.sh 只改这一行，页面、/api/version、后台都读它 */
-const GAME_VER = '1.0.69';
+const GAME_VER = '1.0.70';
 const TILE = 48, COLS = 20, ROWS = 12;
 const W = COLS * TILE, H = ROWS * TILE;
 const GATE = { c: COLS - 1, r: 6 };
@@ -751,12 +762,54 @@ function reloadProgress() {
   try { saveSel(); } catch (e) {}
 }
 
-/* 关卡推进：累计星数解锁下一张图 */
+/* 关卡推进（v1.0.70）：改成「按难度分别推进」——
+   某难度下用百关长征撑过第 100 波且基地还活着，才解锁该难度的下一张图。
+   MAP_UNLOCK 里的星数只是旧版门槛，现在只用于「把老玩家的进度折算成已解锁」，不再作为解锁条件。 */
 const MAP_UNLOCK = { grasslands: 0, crossroads: 3, drylands: 6, skyway: 9 };
+const UNLOCK_KEY = 'fr.mapunlock.v2';
 function getStars() { try { return JSON.parse(lsGet('fr.stars.v1') || '{}') || {}; } catch (e) { return {}; } }
 function totalStars() { const st = getStars(); return MAP_KEYS.reduce((a, k) => a + (st[k] || 0), 0); }
 function mapStars(k) { return getStars()[k] || 0; }
-function mapLocked(k) { return totalStars() < (MAP_UNLOCK[k] || 0); }
+/* 老玩家迁移：原来按累计星数解锁的图，三种难度一律保留已解锁状态 */
+function migrateUnlock() {
+  const st = totalStars();
+  const o = {};
+  Object.keys(DIFFS).forEach(d => {
+    o[d] = MAP_KEYS.filter(k => st >= (MAP_UNLOCK[k] || 0));
+    if (o[d].indexOf('grasslands') < 0) o[d].unshift('grasslands');
+  });
+  try { lsSet(UNLOCK_KEY, JSON.stringify(o)); } catch (e) {}
+  return o;
+}
+function unlockAll() {
+  let o = null;
+  try { o = JSON.parse(lsGet(UNLOCK_KEY) || 'null'); } catch (e) { o = null; }
+  if (!o || typeof o !== 'object') return migrateUnlock();
+  const out = {};
+  Object.keys(DIFFS).forEach(d => {
+    const arr = Array.isArray(o[d]) ? o[d].filter(k => MAPS[k]) : [];
+    if (arr.indexOf('grasslands') < 0) arr.unshift('grasslands');
+    out[d] = arr;
+  });
+  out.challenge = out.hard;        // 挑战·原版固定困难，跟困难共用一套进度
+  return out;
+}
+function mapUnlocked(k, diff) {
+  if (k === 'grasslands') return true;
+  const d = DIFFS[diff] ? diff : 'normal';
+  return (unlockAll()[d] || []).indexOf(k) >= 0;
+}
+function mapLocked(k, diff) { return !mapUnlocked(k, diff); }
+function unlockMap(diff, k) {
+  if (!MAPS[k]) return false;
+  const d = DIFFS[diff] ? diff : 'normal';
+  const all = unlockAll();
+  if ((all[d] || []).indexOf(k) >= 0) return false;
+  all[d] = (all[d] || ['grasslands']).concat([k]);
+  delete all.challenge;
+  try { lsSet(UNLOCK_KEY, JSON.stringify(all)); } catch (e) {}
+  return true;
+}
 function saveStars(mapKey, n) {
   const st = getStars();
   if ((st[mapKey] || 0) < n) { st[mapKey] = n; lsSet('fr.stars.v1', JSON.stringify(st)); }
@@ -1210,6 +1263,7 @@ function newGame(mapKey, diffKey, modeKey) {
   G.mut = SEL.mut; G.timeLeft = null; G.escort = null;
   G.daily = null;            // 普通开局不带每日标记；每日挑战在开完局后单独置上
   G.replay = [];             // 战报快照
+  G.gid = 'g' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);   // v1.0.70 局 ID（战报库按它区分）
   G._shot = ''; G._hallRec = null; G._hallSaved = false;
   applyMut(G);
   applyMap(G.map);
@@ -1237,6 +1291,7 @@ function snapData() {
     money: G.money, lives: G.lives, score: G.score, playT: G.playT || 0,
     kills: G.kills, built: G.built, stat: G.stat,
     daily: G.daily || null,                                  // v1.0.57：每日挑战局读档后仍计入今日榜
+    gid: G.gid || null,                                      // v1.0.70：读档沿用同一局 ID，战报不会串局
     towers: G.towers.map(t => ({ key: t.key, c: t.c, r: t.r, level: t.level, spent: t.spent, branch: t.branch || null }))
   };
   return data;
@@ -1281,6 +1336,8 @@ function loadData(data) {
   G.mut = MUTS[data.mut] ? data.mut : 'none';
   G.timeLeft = data.timeLeft != null ? data.timeLeft : null;
   G.daily = data.daily || null;        // v1.0.57：中途刷新/读档不丢「今日挑战」标记
+  G.gid = data.gid || ('g' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6));
+  G.replay = [];                        // 读档接手的局不沿用旧局战报帧，重新从这一波开始记
   applyMut(G);
   applyMap(G.map);
   buildTowerBar(G.mode === 'challenge' ? CHAL.pool : TOWER_ORDER);
@@ -1679,12 +1736,15 @@ function endWave() {
     if (G.mut && G.mut !== 'none') unlockAch('mut_win');
     const best = Math.max(G.score, +(lsGet('fr_best') || 0));
     lsSet('fr_best', best);
-    const prevTotal = totalStars();
     const gotStar = starOf();
     saveStars(G.map, gotStar);
-    const newTotal = totalStars();
     G._gotStars = gotStar;
-    G._newUnlock = MAP_KEYS.filter(k => (MAP_UNLOCK[k] || 0) > prevTotal && (MAP_UNLOCK[k] || 0) <= newTotal);
+    G._newUnlock = [];
+    /* v1.0.70：百关长征撑过第 100 波且基地存活 → 解锁「同一难度」的下一张图 */
+    if (G.mode === 'hundred' && G.wave >= 100 && G.lives > 0) {
+      const nk = MAP_KEYS[MAP_KEYS.indexOf(G.map) + 1];
+      if (nk && unlockMap(G.diff, nk)) { G._newUnlock = [nk]; G._unlockDiff = G.diff; }
+    }
     tel('game-end', '通关 · 第 ' + G.wave + ' 波 · 分数 ' + Math.round(G.score));
     showOverlay('win'); sfx('win');
   }
@@ -1745,7 +1805,7 @@ function replaySnap(tag) {
 }
 function replaySave() {
   try {
-    const meta = { map: G.map, diff: G.diff, mode: G.mode, mut: G.mut, daily: G.daily || null, date: Date.now(),
+    const meta = { gid: G.gid || '', map: G.map, diff: G.diff, mode: G.mode, mut: G.mut, daily: G.daily || null, date: Date.now(),
       total: G.totalWaves || 0, result: G.over ? (G.lives > 0 ? '通关' : '失守') : '进行中' };
     let str = JSON.stringify({ meta, frames: G.replay });
     while (str.length > 2.0e6 && G.replay.length > 8) { G.replay.shift(); str = JSON.stringify({ meta, frames: G.replay }); }
@@ -1758,6 +1818,80 @@ function replaySave() {
 }
 function replayLoad() {
   try { return JSON.parse(lsGet(REPLAY_KEY) || 'null'); } catch (e) { return null; }
+}
+
+/* =========================================================
+   战报库（v1.0.70）：当前局仍然实时写 fr.replay.v1（刷新不丢），
+   打完一局由玩家决定要不要「存进战报库」——最多 3 局，按局 ID 区分，
+   存满 3 局时提示存哪一份/覆盖最早一份。库里的战报共享一个查看入口（replays）。
+   ========================================================= */
+const RPLIB_KEY = 'fr.replays.v2', RPLIB_MAX = 3;
+let RP_GID = null;                 // 正在看的战报来自库里哪一局；null = 当前局
+function rpLibAll() {
+  try { const a = JSON.parse(lsGet(RPLIB_KEY) || '[]'); return Array.isArray(a) ? a : []; } catch (e) { return []; }
+}
+function rpLibWrite(a) { try { lsSet(RPLIB_KEY, JSON.stringify(a.slice(0, RPLIB_MAX))); } catch (e) {} }
+function rpLibHas(gid) { return !!gid && rpLibAll().some(x => x.gid === gid); }
+function rpLibFind(gid) { return rpLibAll().filter(x => x.gid === gid)[0] || null; }
+/* 库内瘦身：最多 24 帧（均匀抽样、必留首尾），实拍图只留首帧与最后两帧。
+   130 帧全带图约 1.5MB，三局就会把 localStorage 撑爆（常见上限 5MB）。 */
+function rpSlim(frames) {
+  const src = frames || [];
+  if (!src.length) return [];
+  let pick = src;
+  if (src.length > 24) {
+    pick = [];
+    const last = src.length - 1;
+    for (let i = 0; i < 24; i++) pick.push(src[Math.round(i * last / 23)]);
+  }
+  const n = pick.length, keepImg = new Set([0, Math.max(0, n - 2), n - 1]);
+  return pick.map((f, i) => {
+    const o = Object.assign({}, f);
+    if (!keepImg.has(i)) delete o.img;
+    return o;
+  });
+}
+function rpSaveHint() { return rpLibAll().length + '/' + RPLIB_MAX; }
+function rpLibSave() {
+  const rp = replayLoad();
+  if (!rp || !rp.frames || rp.frames.length < 2) return { ok: false, error: '这局还没有战报（战报从第 1 波结束开始记）' };
+  const gid = (G && G.gid) || ('g' + Date.now().toString(36));
+  const item = { gid, at: Date.now(), meta: Object.assign({}, rp.meta || {}, { gid }), frames: rpSlim(rp.frames) };
+  const list = rpLibAll().filter(x => x.gid !== gid);
+  let over = '';
+  if (list.length >= RPLIB_MAX) {
+    const oldest = list.slice().sort((a, b) => a.at - b.at)[0];
+    over = rpLabel(oldest.meta) + '（' + stampText(new Date(oldest.at)) + '）';
+    list.splice(list.indexOf(oldest), 1);
+  }
+  list.unshift(item);
+  rpLibWrite(list);
+  return { ok: true, over, n: rpLibAll().length };
+}
+function rpLibDel(gid) { rpLibWrite(rpLibAll().filter(x => x.gid !== gid)); if (RP_GID === gid) RP_GID = null; }
+function rpLabel(m) {
+  m = m || {};
+  return (MAPS[m.map] ? MAPS[m.map].name : '-') + ' · ' + (DIFFS[m.diff] ? DIFFS[m.diff].name : '-') + ' · '
+    + (MODES[m.mode] ? MODES[m.mode].short : '-') + (m.daily ? ' · 每日 ' + m.daily : '');
+}
+/* 结算页 / 回放页的「保存本局战报」：存满 3 局先问一句覆盖哪份（覆盖最早的一份） */
+function rpAskSave(after) {
+  const rp = replayLoad();
+  if (!rp || !rp.frames || rp.frames.length < 2) { toast('这局还没攒出战报（第 1 波结束才开始记）'); return; }
+  if (G && G.gid && rpLibHas(G.gid)) { toast('这局战报已在战报库里'); if (after) setTimeout(after, 220); return; }
+  const doSave = () => {
+    const r = rpLibSave();
+    if (!r.ok) { toast(r.error || '保存失败'); return; }
+    toast('已存入战报库 ' + r.n + '/' + RPLIB_MAX + (r.over ? '（覆盖了最早一份：' + r.over + '）' : ''), 2800);
+    try { sfx('achv'); } catch (e) {}
+    if (after) setTimeout(after, 220);
+  };
+  const lib = rpLibAll();
+  if (lib.length >= RPLIB_MAX) {
+    const oldest = lib.slice().sort((a, b) => a.at - b.at)[0];
+    confirmBox('保存本局战报', '战报库最多 3 局，已经存满。保存本局会覆盖最早的一份：'
+      + rpLabel(oldest.meta) + '（' + stampText(new Date(oldest.at)) + '）。', '覆盖保存', doSave);
+  } else doSave();
 }
 
 /* 把一帧画到回放画布上 */
@@ -5209,6 +5343,25 @@ function tel(act, detail) {
 let HALL_RANGE = 'all';
 let HALL_WEEK = null;
 let HALL_DAILY = null;
+/* v1.0.70：PK 榜按「难度」+「模式/挑战」分别排行，两个维度都可再叠榜范围（总榜/周榜/今日） */
+let HALL_DIFF = '', HALL_BOARD = '';
+const HALL_DIFFS = [['', '全部'], ['easy', '简单'], ['normal', '普通'], ['hard', '困难']];
+const HALL_BOARDS = [['', '全部'], ['classic', '经典'], ['hundred', '百关'], ['endless', '无尽'], ['challenge', '挑战·原版']];
+function hallFiltQS() {
+  let qs = '';
+  if (HALL_DIFF) qs += '&diff=' + encodeURIComponent(HALL_DIFF);
+  if (HALL_BOARD) qs += '&board=' + encodeURIComponent(HALL_BOARD);
+  return qs;
+}
+/* 本机榜（没连服务器时）也按同样两个维度筛，并按玩家去重 */
+function hallFiltLocal(rows) {
+  let a = (rows || []).filter(r => !r.saved);
+  if (HALL_DIFF) a = a.filter(r => r.diff === HALL_DIFF);
+  if (HALL_BOARD) a = a.filter(r => r.mode === HALL_BOARD);
+  const seen = new Set(), out = [];
+  for (const r of a.slice().sort(hallRank)) { if (seen.has(r.name)) continue; seen.add(r.name); out.push(r); }
+  return out;
+}
 
 /* ---------- 每日挑战 ----------
    规则：地图固定草地，难度/模式/变体按「北京日期」哈希轮换，当天所有玩家同一份配置。
@@ -5255,16 +5408,17 @@ async function hallPull(range) {
   if (!apiBase()) return false;
   const wk = range === 'week', dl = range === 'daily';
   try {
-    const url = wk ? '/api/hall?range=week'
+    const url = (wk ? '/api/hall?range=week'
               : dl ? ('/api/hall?range=daily' + (DAILY && DAILY.date ? ('&date=' + DAILY.date) : ''))
-              : '/api/hall';
+              : '/api/hall') + hallFiltQS();
     const j = await apiJson(url);
     if (!j || !j.ok) return false;
     const rows = hallNorm(j.rows);
     if (wk) { HALL_WEEK = rows; return true; }
     if (dl) { HALL_DAILY = rows; return true; }
     anonMerge(hallAll());
-    hallWrite(rows);
+    /* 只有「总榜 + 无筛选」才覆盖本机缓存；带筛选的请求只换屏幕上的表，别把本机榜清成一小撮 */
+    if (!HALL_DIFF && !HALL_BOARD) hallWrite(rows);
     return true;
   } catch (e) { return false; }
 }
@@ -5455,7 +5609,8 @@ function setPlayerName(n) {
   try { n ? localStorage.setItem(PLAYER_KEY, n) : (localStorage.removeItem(PLAYER_KEY), localStorage.removeItem('fr.slot.who')); } catch (e) {}
 }
 function hallSaveHTML() {
-  if (G._hallSaved) return '<p class="hallnote">已刻入 PK 榜（第 ' + (G._hallRank || '?') + ' 名）。</p>';
+  if (G._hallSaved) return '<p class="hallnote">已刻入 PK 榜（' + (DIFFS[G.diff] ? DIFFS[G.diff].name : '')
+    + ' · ' + (MODES[G.mode] ? MODES[G.mode].name : '') + ' 排行第 ' + (G._hallRank || '?') + ' 名）。</p>';
   if (acctOn()) {
     return '<div class="hallsave"><b style="color:#ffd166;font-size:13px">成绩自动记入 PK 榜</b>' +
       '<p class="hallnote" id="autoNote">正在以「' + hallEsc(ACCT.name) + '」提交…</p></div>';
@@ -5554,7 +5709,7 @@ function showHallShot(r) {
     const mk = MAPS[r.map] ? r.map : 'grasslands';
     const dk = DIFFS[r.diff] ? r.diff : 'normal';
     const md = MODES[r.mode] ? r.mode : 'classic';
-    if (mapLocked(mk)) { toast('「' + MAPS[mk].name + '」还没解锁，先打够星'); return; }
+    if (mapLocked(mk, dk)) { toast('「' + MAPS[mk].name + '」在「' + (DIFFS[dk] ? DIFFS[dk].name : '普通') + '」难度还没解锁：先在该难度用百关长征撑过 100 波', 3000); return; }
     SEL.map = mk; SEL.diff = dk; SEL.mode = md;
     if (MUTS[r.mut]) SEL.mut = r.mut;
     saveSel(); clearSave(); newGame(mk, dk, md); G.started = true;
@@ -5594,10 +5749,11 @@ function showOverlay(kind) {
       + (ebest ? (' · 无尽最高：第 ' + ebest + ' 波') : '')
       + (+(lsGet('fr_best') || 0) ? (' · 最高分：' + lsGet('fr_best')) : '');
     const mapBtns = MAP_KEYS.map(k => {
-      const locked = mapLocked(k), st = mapStars(k);
+      const locked = mapLocked(k, SEL.diff), st = mapStars(k);
+      const dn = DIFFS[SEL.diff] ? DIFFS[SEL.diff].name : '普通';
       return '<button class="pbtn' + (SEL.map === k ? ' on' : '') + (locked ? ' lock' : '') + '" data-act="map" data-k="' + k + '">'
         + (locked ? '🔒 ' : '') + MAPS[k].name
-        + '<i>' + (locked ? ('需 ' + MAP_UNLOCK[k] + ' 星解锁') : (MAPS[k].tag + (st ? (' · ★' + st) : ''))) + '</i></button>';
+        + '<i>' + (locked ? ('需「' + dn + '」百关 100 波存活') : (MAPS[k].tag + (st ? (' · ★' + st) : ''))) + '</i></button>';
     }).join('');
     const diffKeys = (SEL.mode === 'challenge') ? ['hard'] : Object.keys(DIFFS);   // 原版模式只有一个难度：困难
     const chalPick = (SEL.mode === 'challenge');
@@ -5645,17 +5801,24 @@ function showOverlay(kind) {
         '<button class="btn" id="ovDaily" title="每天 0 点（北京时间）换一套固定配置，所有人打同一份">'
           + (DAILY ? dailyText(DAILY) : '今日挑战') + (DAILY && DAILY.count ? ' · 已有 ' + DAILY.count + ' 人' : '') + '</button>' +
         '<button class="btn" id="ovHallHome">PK 榜</button>' +
+        '<button class="btn" id="ovReplays">战报 ' + rpLibAll().length + '/' + RPLIB_MAX + '</button>' +
         (slotAll().length ? '<button class="btn" id="ovSlots">存档 ' + slotAll().length + '</button>' : '') +
       '</div>';
     const hh = document.getElementById('ovHallHome');
     if (hh) hh.onclick = () => showOverlay('hall');
+    const orp = document.getElementById('ovReplays');
+    if (orp) orp.onclick = () => { RP_GID = null; showOverlay('replays'); };
     const os = document.getElementById('ovSlots');
     if (os) os.onclick = () => showOverlay('slots');
     ovcard.querySelectorAll('[data-act]').forEach(b => {
       b.onclick = () => {
         const act = b.dataset.act, k = b.dataset.k;
         if (act === 'map') {
-          if (mapLocked(k)) { toast('「' + MAPS[k].name + '」需要 ' + MAP_UNLOCK[k] + ' 星解锁（当前 ' + totalStars() + ' 星）', 2600); return; }
+          if (mapLocked(k, SEL.diff)) {
+            const dn = DIFFS[SEL.diff] ? DIFFS[SEL.diff].name : '普通';
+            toast('「' + MAPS[k].name + '」还没解锁：要在「' + dn + '」难度用百关长征撑过 100 波且基地存活', 3200);
+            return;
+          }
           SEL.map = k;
         }
         if (act === 'diff') SEL.diff = k;
@@ -5720,8 +5883,8 @@ function showOverlay(kind) {
       tips.map(t => '<p style="color:#8b95a3">' + t + '</p>').join('') +
       '<p style="color:#8b95a3">本局用时 <b>' + hallTime(G._hallRec.ms) + '</b>（按 1× 折算） · 剩余金钱 <b>$' + Math.round(G.money) + '</b> · ' + MAPS[G.map].name + ' · ' + DIFFS[G.diff].name + '</p>' +
       hallSaveHTML() +
-      '<div class="go"><button class="big" id="ovAgain">同图再战</button><button class="shareBtn" id="ovShare">分享成绩卡</button><button class="btn" id="ovReplay">看战报</button><button class="btn" id="ovMenu">换个地图</button><button class="btn" id="ovHall">PK 榜</button></div>'
-      + '<p class="hallnote">同图再战保持当前地图 / 难度 / 模式 / 挑战变体，直接从第 1 波重开；「看战报」逐波回看塔是怎么铺起来的。</p>';
+      '<div class="go"><button class="big" id="ovAgain">同图再战</button><button class="shareBtn" id="ovShare">分享成绩卡</button><button class="btn" id="ovReplay">看战报</button><button class="btn" id="ovRpSave2">保存战报</button><button class="btn" id="ovMenu">换个地图</button><button class="btn" id="ovHall">PK 榜</button></div>'
+      + '<p class="hallnote">同图再战保持当前地图 / 难度 / 模式 / 挑战变体，直接从第 1 波重开；「看战报」逐波回看塔是怎么铺起来的，「保存战报」把它存进战报库（最多 ' + RPLIB_MAX + ' 局，满了会先问你覆盖哪份）。</p>';
     document.getElementById('ovAgain').onclick = () => {
       SEL.mut = G.mut || SEL.mut; saveSel();
       clearSave(); newGame(G.map, G.diff, G.mode); G.started = true;
@@ -5731,6 +5894,8 @@ function showOverlay(kind) {
     if (sb2) sb2.onclick = () => { G._autoToSlots = false; clearTimeout(G._slotsT); shareScoreCard(false); };
     const rpb2 = document.getElementById('ovReplay');
     if (rpb2) rpb2.onclick = () => { G._autoToSlots = false; clearTimeout(G._slotsT); showReplay(); };
+    const rps2 = document.getElementById('ovRpSave2');
+    if (rps2) rps2.onclick = () => { G._autoToSlots = false; clearTimeout(G._slotsT); rpAskSave(() => showOverlay('lose')); };
     document.getElementById('ovMenu').onclick = () => { clearSave(); showOverlay('start'); };
     const hb2 = document.getElementById('ovHall');
     if (hb2) hb2.onclick = () => { hallWireSave(); showOverlay('hall'); };
@@ -5751,10 +5916,12 @@ function showOverlay(kind) {
       '<p>历史最高 <b>' + saved + '</b> · 造塔 <b>' + G.built + '</b> 座</p>' +
       (rows ? '<p style="color:#8b95a3;margin-bottom:2px">伤害贡献</p><ul class="dmglist">' + rows + '</ul>' : '') +
       (G._newUnlock && G._newUnlock.length
-        ? '<p style="color:#ffd166;font-weight:800">解锁新地图：' + G._newUnlock.map(k => MAPS[k].name).join('、') + '！</p>' : '') +
+        ? '<p style="color:#ffd166;font-weight:800">解锁新地图：' + G._newUnlock.map(k => MAPS[k].name).join('、')
+          + '（' + (DIFFS[G._unlockDiff] ? DIFFS[G._unlockDiff].name : '') + '难度）！</p>' : '') +
       '<p style="color:#8b95a3">' + MAPS[G.map].name + ' · ' + DIFFS[G.diff].name + ' 通关（本图最佳 ★' + mapStars(G.map) + '）。用时 <b>' + hallTime(G._hallRec.ms) + '</b>。</p>' +
       hallSaveHTML() +
-      '<div class="go"><button class="big" id="ovAgain">同图再战</button><button class="shareBtn" id="ovShare">分享成绩卡</button><button class="btn" id="ovReplay">看战报</button><button class="btn" id="ovMenu">换个地图</button><button class="btn" id="ovHall">PK 榜</button></div>';
+      '<div class="go"><button class="big" id="ovAgain">同图再战</button><button class="shareBtn" id="ovShare">分享成绩卡</button><button class="btn" id="ovReplay">看战报</button><button class="btn" id="ovRpSave1">保存战报</button><button class="btn" id="ovMenu">换个地图</button><button class="btn" id="ovHall">PK 榜</button></div>'
+      + '<p class="hallnote">「保存战报」把这一局存进战报库（最多 ' + RPLIB_MAX + ' 局，满了会先问你要覆盖哪份），开局页的「战报」按钮随时能翻出来看。</p>';
     document.getElementById('ovAgain').onclick = () => {
       SEL.mut = G.mut || SEL.mut; saveSel();
       clearSave(); newGame(G.map, G.diff, G.mode); G.started = true;
@@ -5764,6 +5931,8 @@ function showOverlay(kind) {
     if (sb1) sb1.onclick = () => { G._autoToSlots = false; clearTimeout(G._slotsT); shareScoreCard(true); };
     const rpb1 = document.getElementById('ovReplay');
     if (rpb1) rpb1.onclick = () => { G._autoToSlots = false; clearTimeout(G._slotsT); showReplay(); };
+    const rps1 = document.getElementById('ovRpSave1');
+    if (rps1) rps1.onclick = () => { G._autoToSlots = false; clearTimeout(G._slotsT); rpAskSave(() => showOverlay('win')); };
     document.getElementById('ovMenu').onclick = () => { clearSave(); showOverlay('start'); };
     const hb = document.getElementById('ovHall');
     if (hb) hb.onclick = () => { hallWireSave(); showOverlay('hall'); };
@@ -5771,13 +5940,19 @@ function showOverlay(kind) {
     overlayX(() => { overlay.style.display = 'none'; syncPauseTag(); updateHudPrep(); });
     if (stars === 3) unlockAch('star3');
   } else if (kind === 'replay') {
-    const rp = replayLoad();
+    const inLib = !!RP_GID;
+    const rp = inLib ? rpLibFind(RP_GID) : replayLoad();
     const frames = (rp && rp.frames) || [];
+    const rpBackTo = () => {
+      if (inLib) { RP_GID = null; showOverlay('replays'); return; }
+      showOverlay(G && G.over ? (G.lives > 0 ? 'win' : 'lose') : 'start');
+    };
     if (!frames.length) {
       ovcard.innerHTML = '<h1>战报 <span>REPLAY</span></h1>'
-        + '<p style="color:#8b95a3">这局还没有战报。战报从第 1 波开始记录，读档接手的局、或在第 1 波之前退出都不会有。</p>'
+        + '<p style="color:#8b95a3">这局还没有战报。战报从第 1 波结束开始记录，读档接手的局、或在第 1 波之前退出都不会有。</p>'
         + '<div class="go"><button class="big" id="rpBack">返回</button></div>';
-      document.getElementById('rpBack').onclick = () => showOverlay(G && G.over ? (G.lives > 0 ? 'win' : 'lose') : 'start');
+      document.getElementById('rpBack').onclick = rpBackTo;
+      overlayX(() => { overlay.style.display = 'none'; });
       return;
     }
     const meta = rp.meta || {};
@@ -5795,7 +5970,8 @@ function showOverlay(kind) {
         '<button class="btn" id="rpNext">下一波</button></div>' +
       '<p class="hallnote" id="rpInfo"></p>' +
       '<p class="hallnote">上面第一张是「塔布局示意图」（路径 + 塔的颜色块 + 等级），第二张是<b>同一时刻的真实画面缩略图</b>（480×288，有压缩，放大后略糊属于正常）。不逐帧重演，不复现子弹轨迹和怪物走位。</p>' +
-      '<div class="go"><button class="big" id="rpBack">返回</button></div>';
+      '<div class="go"><button class="big" id="rpBack">' + (inLib ? '返回战报库' : '返回') + '</button>' +
+        (inLib ? '' : '<button class="btn" id="rpKeep">存入战报库</button>') + '</div>';
     const cvv = document.getElementById('rpCv');
     const rng2 = document.getElementById('rpRange');
     let cur = frames.length - 1;
@@ -5817,13 +5993,56 @@ function showOverlay(kind) {
     rng2.oninput = () => { cur = +rng2.value | 0; paint(); };
     document.getElementById('rpPrev').onclick = () => { if (cur > 0) { cur--; paint(); } };
     document.getElementById('rpNext').onclick = () => { if (cur < frames.length - 1) { cur++; paint(); } };
-    document.getElementById('rpBack').onclick = () => showOverlay(G && G.over ? (G.lives > 0 ? 'win' : 'lose') : 'start');
+    document.getElementById('rpBack').onclick = rpBackTo;
+    const keep = document.getElementById('rpKeep');
+    if (keep) keep.onclick = () => rpAskSave(() => showOverlay('replay'));
     paint();
+    overlayX(() => { overlay.style.display = 'none'; });
+  } else if (kind === 'replays') {
+    const lib = rpLibAll();
+    const cur = replayLoad();
+    const curOk = !!(cur && cur.frames && cur.frames.length >= 2);
+    const curSaved = curOk && G && G.gid && rpLibHas(G.gid);
+    ovcard.innerHTML =
+      '<h1>战报库 <span>REPLAYS</span></h1>' +
+      '<p>按局分开存，最多 <b>' + RPLIB_MAX + '</b> 局。战报是每波结束的快照（塔布局 + 经济 + 实拍缩略图），不是逐帧重演。</p>' +
+      (lib.length
+        ? '<div class="rplist">' + lib.map(x => {
+            const m = x.meta || {};
+            return '<div class="rpitem">' +
+              '<b>' + rpLabel(m) + (m.result ? ' · ' + hallEsc(m.result) : '') + '</b>' +
+              '<i>' + ((x.frames || []).length) + ' 帧 · ' + stampText(new Date(x.at)) + '</i>' +
+              '<span class="row"><button class="btn rpview" data-g="' + x.gid + '">查看</button>' +
+              '<button class="btn rpdel" data-g="' + x.gid + '">删除</button></span></div>';
+          }).join('') + '</div>'
+        : '<p style="color:#8b95a3">战报库还是空的。打完一局，在结算页点「保存本局战报」就存进来了。</p>') +
+      '<p class="hallnote">当前局：' + (curOk ? (rpLabel(cur.meta) + ' · ' + cur.frames.length + ' 帧' + (curSaved ? ' · 已存入' : '')) : '还没有战报')
+        + ' · 战报库 ' + lib.length + '/' + RPLIB_MAX + '</p>' +
+      '<div class="go">' +
+        (curOk && !curSaved ? '<button class="big" id="rpCurSave">保存本局战报</button>' : '') +
+        (curOk ? '<button class="' + (curOk && !curSaved ? 'btn' : 'big') + '" id="rpCurView">看当前局</button>' : '') +
+        '<button class="btn" id="rpBackR">返回</button></div>';
+    ovcard.querySelectorAll('.rpview').forEach(b => {
+      b.onclick = () => { RP_GID = b.dataset.g; showOverlay('replay'); };
+    });
+    ovcard.querySelectorAll('.rpdel').forEach(b => {
+      b.onclick = () => confirmBox('删除战报', '这一局战报会从库里删掉，删了找不回来（不影响存档和成绩）。', '删除', () => {
+        rpLibDel(b.dataset.g); toast('已删除'); showOverlay('replays');
+      });
+    });
+    const rs = document.getElementById('rpCurSave');
+    if (rs) rs.onclick = () => rpAskSave(() => showOverlay('replays'));
+    const rv = document.getElementById('rpCurView');
+    if (rv) rv.onclick = () => { RP_GID = null; showOverlay('replay'); };
+    document.getElementById('rpBackR').onclick = () => showOverlay('start');
     overlayX(() => { overlay.style.display = 'none'; });
   } else if (kind === 'hall') {
     const all = hallSorted(), online = !!apiBase();
     const isWeek = HALL_RANGE === 'week', isDaily = HALL_RANGE === 'daily';
-    const top = (isWeek ? (HALL_WEEK || []) : isDaily ? (HALL_DAILY || []) : all).slice(0, 10);
+    const src = isWeek ? (HALL_WEEK || []) : isDaily ? (HALL_DAILY || []) : all;
+    const top = hallFiltLocal(src).slice(0, 10);
+    const dn = (k) => (DIFFS[k] ? DIFFS[k].name : k);
+    const bn = (k) => (MODES[k] ? MODES[k].name : k);
     ovcard.innerHTML =
       '<h1 id="hallTitle">PK榜 <span>PK BOARD</span></h1>' +
       '<div class="halltabs">' +
@@ -5832,16 +6051,32 @@ function showOverlay(kind) {
         '<button class="switch' + (isDaily ? ' on' : '') + '" data-hr="daily">今日挑战</button>' +
         '<em>' + (isWeek ? '本周一 00:00 起（北京时间）提交的记录'
                 : isDaily ? ((DAILY ? (DAILY.date + ' · ' + dailyText(DAILY)) : '今日挑战') + ' 的成绩')
-                : '全部记录，每位玩家只留最好一局') + '</em>' +
+                : '全部记录，每个分组各留最好一局') + '</em>' +
       '</div>' +
-      '<p>排位：<b>总分</b> → <b>最高波次</b>（越大越前）→ 是否通关 → <b>剩余生命</b> → <b>剩余金钱</b> → <b>用时</b>（短者优先）。每位玩家只留自己最好的一局。用时按 1× 折算，只是最后的参考项。</p>' +
-      (top.length ? hallRows(top, true) : ('<p style="color:#8b95a3">' + (isDaily ? '今天还没人打今日挑战，先下手。' : isWeek ? '本周还没有人上榜。打完一局就能进来。' : '榜上还没有人。打完一局，就能把名字刻上去。') + '</p>')) +
+      '<div class="hfilt"><b>难度</b>' + HALL_DIFFS.map(d => '<button data-hd="' + d[0] + '"' + (HALL_DIFF === d[0] ? ' class="on"' : '') + '>' + d[1] + '</button>').join('') + '</div>' +
+      '<div class="hfilt"><b>模式</b>' + HALL_BOARDS.map(b => '<button data-hb="' + b[0] + '"' + (HALL_BOARD === b[0] ? ' class="on"' : '') + '>' + b[1] + '</button>').join('') + '</div>' +
+      '<p>当前：<b>' + (HALL_DIFF ? dn(HALL_DIFF) : '全部难度') + ' · ' + (HALL_BOARD ? bn(HALL_BOARD) : '全部模式') + '</b>。排位：<b>总分</b> → <b>最高波次</b>（越大越前）→ 是否通关 → <b>剩余生命</b> → <b>剩余金钱</b> → <b>用时</b>（短者优先）。每个玩家在每个分组只留自己最好的一局，所以换难度/模式换的是另一张榜。</p>' +
+      (top.length ? hallRows(top, true) : ('<p style="color:#8b95a3">' + ((HALL_DIFF || HALL_BOARD) ? '这个分组还没有记录，换一个难度/模式看看。' : (isDaily ? '今天还没人打今日挑战，先下手。' : isWeek ? '本周还没有人上榜。打完一局就能进来。' : '榜上还没有人。打完一局，就能把名字刻上去。')) + '</p>')) +
       (top.length ? '<p class="hallnote">点一行，看那一局的终局战场，也能照着这张图再打一局。</p>' : '') +
       '<p class="hallnote">' + (online ? '在线榜 · 所有玩家共用服务器数据' : '本机榜 · 未配置排行榜服务器，只有这台机器的记录')
       + ' · 档案库共 <b>' + (isDaily ? (HALL_DAILY || []).length + ' 条（今日）' : isWeek ? (HALL_WEEK || []).length + ' 条（本周）' : all.length + ' 条') + '</b></p>' +
       '<div class="go"><button class="big" id="hallBack">返回</button>' +
       (online ? '<button class="btn" id="hallRefresh">刷新</button>' : '') +
       '</div>';
+    ovcard.querySelectorAll('[data-hd]').forEach(btn => {
+      btn.onclick = async () => {
+        HALL_DIFF = btn.dataset.hd || '';
+        if (online && (HALL_RANGE === 'week' || HALL_RANGE === 'daily')) await hallPull(HALL_RANGE);
+        showOverlay('hall');
+      };
+    });
+    ovcard.querySelectorAll('[data-hb]').forEach(btn => {
+      btn.onclick = async () => {
+        HALL_BOARD = btn.dataset.hb || '';
+        if (online && (HALL_RANGE === 'week' || HALL_RANGE === 'daily')) await hallPull(HALL_RANGE);
+        showOverlay('hall');
+      };
+    });
     ovcard.querySelectorAll('[data-hr]').forEach(btn => {
       btn.onclick = async () => {
         const want = btn.dataset.hr;

@@ -29,7 +29,7 @@ const crypto = require('node:crypto');
 const tls = require('node:tls');
 
 /* 服务端版本：与 index.html 里的 GAME_VER 一起由 deploy/release.sh 自动改 */
-const SERVER_VER = '1.0.69';
+const SERVER_VER = '1.0.70';
 const PORT = +(process.env.PORT || 8787);
 const DB_PATH = process.env.DB_PATH || path.join(__dirname, 'data', 'hall.db');
 const ADMIN_ACC = process.env.ADMIN_ACC || 'admin';
@@ -408,11 +408,24 @@ function migrateHallDaily() {
       }
       db.exec('PRAGMA foreign_keys=ON');
     }
-    db.exec("DELETE FROM hall WHERE id NOT IN (SELECT MIN(id) FROM hall GROUP BY name, IFNULL(daily,''))");
-    db.exec("CREATE UNIQUE INDEX IF NOT EXISTS hall_name_daily ON hall(name, IFNULL(daily,''))");
+    /* v1.0.70：这里原来每次启动都会按 (name,daily) 去重并建 (name,daily) 唯一索引，
+       分组排行后同一玩家在同一难度/模式各有一条，启动即被清掉。去重与建索引统一交给 migrateHallBoard()。 */
   } catch (e) { console.error('[migrate hall]', e.message); }
 }
 migrateHallDaily();
+
+/* v1.0.70：榜单按「难度 + 模式」分组排行，唯一约束跟着从 (name,daily) 放宽到
+   (name,daily,diff,mode)。老库里的 hall_name_daily 必须先删，否则同一个人换难度提交会撞唯一键。 */
+function migrateHallBoard() {
+  try {
+    const old = db.prepare("SELECT sql FROM sqlite_master WHERE type='index' AND name='hall_name_daily'").get();
+    if (old) db.exec('DROP INDEX IF EXISTS hall_name_daily');
+    db.exec("DELETE FROM hall WHERE id NOT IN (SELECT MIN(id) FROM hall GROUP BY name, IFNULL(daily,''), IFNULL(diff,''), IFNULL(mode,''))");
+    db.exec("CREATE UNIQUE INDEX IF NOT EXISTS hall_name_daily_board ON hall(name, IFNULL(daily,''), IFNULL(diff,''), IFNULL(mode,''))");
+    console.log('[migrate] hall 唯一键：(name)+ 唯一 -> (name,daily,diff,mode) 唯一');
+  } catch (e) { console.error('[migrate hall board]', e.message); }
+}
+migrateHallBoard();
 
 const cfgLimOf = path => {
   if (CFG_LIM[path]) return CFG_LIM[path];
@@ -758,9 +771,18 @@ const server = http.createServer(async (req, res) => {
       if (since) where += ' AND date >= ' + since;
       let dailyDate = null;
       if (range === 'daily') { dailyDate = q.get('date') || cnDateStr(); where = "COALESCE(saved,0) = 0 AND daily = '" + dailyDate.replace(/[^0-9-]/g, '') + "'"; }
-      const rows = db.prepare('SELECT ' + ROW_FIELDS + ' FROM hall WHERE ' + where + ' ' + ORDER + ' LIMIT 10').all();
-      const count = db.prepare('SELECT COUNT(*) AS c FROM hall WHERE ' + where).get().c;
-      return okJson(res, { ok: true, range, since, date: dailyDate, count, max: HALL_MAX, rows });
+      /* v1.0.70：PK 榜按「难度」+「模式/挑战」分开排行，两个参数都可以省略（= 不过滤） */
+      const diffF = ['easy', 'normal', 'hard'].includes(q.get('diff')) ? q.get('diff') : '';
+      const boardF = ['classic', 'hundred', 'endless', 'challenge'].includes(q.get('board')) ? q.get('board') : '';
+      if (diffF) where += " AND diff = '" + diffF + "'";
+      if (boardF) where += " AND mode = '" + boardF + "'";
+      /* 分组后同一玩家可能在多个难度/模式各留一条；不筛分组的总榜仍要「每人只出现一次」，
+         按同一个 ORDER 取到他最好的一条，再截前 10。 */
+      const raw = db.prepare('SELECT ' + ROW_FIELDS + ' FROM hall WHERE ' + where + ' ' + ORDER + ' LIMIT 240').all();
+      const seen = new Set(), rows = [];
+      for (const r of raw) { if (seen.has(r.name)) continue; seen.add(r.name); rows.push(r); if (rows.length >= 10) break; }
+      const count = db.prepare('SELECT COUNT(DISTINCT name) AS c FROM hall WHERE ' + where).get().c;
+      return okJson(res, { ok: true, range, since, date: dailyDate, diff: diffF, board: boardF, count, max: HALL_MAX, rows });
     }
 
     /* 提交成绩 */
@@ -822,9 +844,11 @@ const server = http.createServer(async (req, res) => {
          已经有一局高分（比如百关 100 波）的玩家再打每日挑战，分数比不过就整条被丢掉，
          今日榜永远是空的。 */
       const isDaily = !!rec.daily;
+      /* v1.0.70：去重粒度从「每人一条」改成「每人 × 难度 × 模式一条」，
+         这样切难度/模式看到的是另一张榜，而不是同一个人的同一条记录 */
       const old = isDaily
         ? db.prepare('SELECT * FROM hall WHERE name = ? AND daily = ?').get(name, rec.daily)
-        : db.prepare("SELECT * FROM hall WHERE name = ? AND (daily IS NULL OR daily = '')").get(name);
+        : db.prepare("SELECT * FROM hall WHERE name = ? AND (daily IS NULL OR daily = '') AND diff = ? AND mode = ?").get(name, rec.diff, rec.mode);
       let stored = false;
       if (!old) {
         db.prepare(`INSERT INTO hall(name,score,ms,lives,money,wave,map,diff,mode,mut,win,relay,kills,leaks,shot,saved,date,updated,daily)
@@ -847,17 +871,25 @@ const server = http.createServer(async (req, res) => {
         } catch (e) {}
       }
       // 普通榜只留最好的 HALL_MAX 条；每日记录保留最近 30 天（不进总榜，单独清理）
-      db.prepare(`DELETE FROM hall WHERE COALESCE(saved,0) = 0 AND (daily IS NULL OR daily='') AND id NOT IN (
-        SELECT id FROM hall WHERE COALESCE(saved,0) = 0 AND (daily IS NULL OR daily='') ${ORDER} LIMIT ${HALL_MAX})`).run();
+      /* 每个「难度 + 模式」分组各自保留最好的 HALL_MAX 条；
+         旧逻辑是全区只留 HALL_MAX 条，分组后一个人最多占 12 行，全局截断会误伤小分组 */
+      try {
+        const groups = db.prepare("SELECT DISTINCT diff, mode FROM hall WHERE COALESCE(saved,0) = 0 AND (daily IS NULL OR daily = '')").all();
+        for (const g of groups) {
+          db.prepare(`DELETE FROM hall WHERE COALESCE(saved,0) = 0 AND (daily IS NULL OR daily='') AND diff = ? AND mode = ? AND id NOT IN (
+            SELECT id FROM hall WHERE COALESCE(saved,0) = 0 AND (daily IS NULL OR daily='') AND diff = ? AND mode = ? ${ORDER} LIMIT ${HALL_MAX})`)
+            .run(g.diff, g.mode, g.diff, g.mode);
+        }
+      } catch (e) {}
       try {
         db.prepare("DELETE FROM hall WHERE daily IS NOT NULL AND daily <> '' AND daily < ?").run(cnDateStr(Date.now() - 30 * 86400e3));
       } catch (e) {}
       const row = isDaily
         ? db.prepare('SELECT id,score,win,ms,lives,money,saved FROM hall WHERE name = ? AND daily = ?').get(name, rec.daily)
-        : db.prepare("SELECT id,score,win,ms,lives,money,saved FROM hall WHERE name = ? AND (daily IS NULL OR daily='')").get(name);
+        : db.prepare("SELECT id,score,win,ms,lives,money,saved FROM hall WHERE name = ? AND (daily IS NULL OR daily='') AND diff = ? AND mode = ?").get(name, rec.diff, rec.mode);
       const rankWhere = isDaily
         ? "COALESCE(saved,0) = 0 AND daily = '" + rec.daily.replace(/[^0-9-]/g, '') + "'"
-        : "COALESCE(saved,0) = 0 AND (daily IS NULL OR daily='')";
+        : "COALESCE(saved,0) = 0 AND (daily IS NULL OR daily='') AND diff = '" + String(rec.diff).replace(/[^a-z]/g, '') + "' AND mode = '" + String(rec.mode).replace(/[^a-z]/g, '') + "'";
       const rankRow = row ? db.prepare(`SELECT COUNT(*) AS c FROM hall WHERE ${rankWhere} AND (score, win,
         CASE WHEN ms > 0 THEN -ms ELSE 1e12 END, lives, money) > (?,?,?,?,?)`).get(
         row.score, row.win, row.ms > 0 ? -row.ms : 1e12, row.lives, row.money) : { c: 0 };
