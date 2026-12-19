@@ -683,7 +683,7 @@
    纯原生 Canvas 2D + 无第三方依赖，单文件可运行
    ========================================================= */
 /* 版本号：发版脚本 deploy/release.sh 只改这一行，页面、/api/version、后台都读它 */
-const GAME_VER = '1.0.53';
+const GAME_VER = '1.0.54';
 const TILE = 48, COLS = 20, ROWS = 12;
 const W = COLS * TILE, H = ROWS * TILE;
 const GATE = { c: COLS - 1, r: 6 };
@@ -1415,10 +1415,35 @@ function tileAt(px, py) {
   return { c: Math.floor(px / TILE), r: Math.floor(py / TILE) };
 }
 function towerAt(c, r) { return G.towers.find(t => t.c === c && t.r === r) || null; }
+/* v1.0.54：旧版按「敌人中心距格中心 0.8 格（38.4px）见方」判占用，
+   容差过宽 —— 敌人在隔壁格、只是脚踩到本格边缘（中心距 30~38px）也会被判
+   「压在敌人身上」；且渲染时敌人有 lane 侧身偏移，判定却用未偏移坐标，
+   看着敌人在旁边、点下去报错。
+   新版：① 判定跟随视觉位置（含 lane）；② 普通单位只认「中心落在本格」
+   （半格 24px + 6px 容差）；③ 大体积单位（r≥20，如攻城堡垒）按身体相交算。 */
 function enemyAt(c, r) {
-  return G.enemies.some(e => !e.dead &&
-    Math.abs(e.x - (c * TILE + TILE / 2)) < TILE * 0.8 &&
-    Math.abs(e.y - (r * TILE + TILE / 2)) < TILE * 0.8);
+  const cx = c * TILE + TILE / 2, cy = r * TILE + TILE / 2;
+  for (const e of G.enemies) {
+    if (e.dead) continue;
+    let x = e.x, y = e.y;
+    const la = e.lane || 0;
+    if (la && !e.air && e.path && e.path.length) {
+      const i1 = Math.min(e.pi, e.path.length - 1), i0 = Math.max(0, i1 - 1);
+      const a = e.path[i0], b = e.path[i1];
+      if (a && b) {
+        const ang = Math.atan2(b.y - a.y, b.x - a.x) + Math.PI / 2;
+        x += Math.cos(ang) * la; y += Math.sin(ang) * la;
+      }
+    }
+    if (e.r >= 20) {
+      const dx = Math.max(Math.abs(x - cx) - TILE / 2, 0);
+      const dy = Math.max(Math.abs(y - cy) - TILE / 2, 0);
+      if (Math.hypot(dx, dy) < e.r * 1.1) return true;
+    } else if (Math.abs(x - cx) < TILE * 0.5 + 6 && Math.abs(y - cy) < TILE * 0.5 + 6) {
+      return true;
+    }
+  }
+  return false;
 }
 
 /* 贴路规则：塔只能建在紧贴当前路面（上下左右任一格是路）的格子上。
@@ -1458,7 +1483,7 @@ function tryPlace(c, r) {
   if (c < 0 || r < 0 || c >= COLS || r >= ROWS) return;
   if (reserved(c, r)) return toast('出入口格不能建塔');
   if (towerAt(c, r)) return toast('这里已经有塔了');
-  if (enemyAt(c, r)) return toast('不能把塔压在敌人身上');
+  if (enemyAt(c, r)) return toast('这格正有敌人经过，等它走开再建');
   const def = TOWERS[G.placing];
   if (G.banned && G.banned.indexOf(def.key) >= 0) return toast('本局禁用 ' + def.name);
   if (G.towerCap && G.towers.length >= G.towerCap) return toast('本局限定 ' + G.towerCap + ' 座塔，先卖掉再建');
