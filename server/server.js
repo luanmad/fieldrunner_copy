@@ -11,7 +11,8 @@
  *   PORT            端口，默认 8787
  *   DB_PATH         SQLite 文件路径，默认 ./data/hall.db
  *   ADMIN_ACC       管理员账号，默认 admin
- *   ADMIN_PWD       管理员初始密码，默认 Admin@123456
+ *   ADMIN_PWD       管理员初始密码；不填时开发环境用 Admin@123456，生产随机生成并打印在启动日志里，
+ *                   首次登录强制改密（初始/默认密码无法直接进后台）
  *   ADMIN_EMAIL     接收验证码的邮箱，默认 luanmad_catdefense@163.com
  *   SMTP_HOST       默认 smtp.163.com
  *   SMTP_PORT       默认 465（SSL）
@@ -28,17 +29,22 @@ const crypto = require('node:crypto');
 const tls = require('node:tls');
 
 /* 服务端版本：与 index.html 里的 GAME_VER 一起由 deploy/release.sh 自动改 */
-const SERVER_VER = '1.0.66';
+const SERVER_VER = '1.0.67';
 const PORT = +(process.env.PORT || 8787);
 const DB_PATH = process.env.DB_PATH || path.join(__dirname, 'data', 'hall.db');
 const ADMIN_ACC = process.env.ADMIN_ACC || 'admin';
-const ADMIN_PWD = process.env.ADMIN_PWD || 'Admin@123456';
+/* v1.0.67：不再内置默认管理员密码。生产（未开 DEV_SHOW_CODE）没给 ADMIN_PWD 时，
+   首次启动随机生成一个并打印到日志，并要求登录后立刻改掉；开发环境仍用 Admin@123456、不强制改。 */
+const DEV = process.env.DEV_SHOW_CODE === '1';
+const ADMIN_PWD_ENV = String(process.env.ADMIN_PWD || '').trim();
+const ADMIN_PWD_DEV = 'Admin@123456';
+const ADMIN_PWD = ADMIN_PWD_ENV || (DEV ? ADMIN_PWD_DEV : '');
 const ADMIN_EMAIL = process.env.ADMIN_EMAIL || 'luanmad_catdefense@163.com';
 const SMTP_HOST = process.env.SMTP_HOST || 'smtp.163.com';
 const SMTP_PORT = +(process.env.SMTP_PORT || 465);
 const SMTP_USER = process.env.SMTP_USER || ADMIN_EMAIL;
 const SMTP_PASS = process.env.SMTP_PASS || 'NUrJHwWHR6PQtds8';
-const DEV_SHOW_CODE = process.env.DEV_SHOW_CODE === '1';
+const DEV_SHOW_CODE = DEV;
 const HALL_MAX = +(process.env.HALL_MAX || 500);
 
 /* ---------------- 数据库 ---------------- */
@@ -123,9 +129,14 @@ try { db.exec('ALTER TABLE admin ADD COLUMN bind_exp INTEGER NOT NULL DEFAULT 0'
 try { db.exec('ALTER TABLE admin ADD COLUMN bind_email TEXT'); } catch (e) {}
 try { db.exec('ALTER TABLE hall ADD COLUMN saved INTEGER NOT NULL DEFAULT 0'); } catch (e) {}
 try { db.exec('ALTER TABLE hall ADD COLUMN relay INTEGER NOT NULL DEFAULT 0'); } catch (e) {}
+try { db.exec('ALTER TABLE admin ADD COLUMN must_change INTEGER NOT NULL DEFAULT 0'); } catch (e) {}
 if (!db.prepare('SELECT 1 FROM admin WHERE id = 1').get()) {
-  db.prepare('INSERT INTO admin(id, acc, pwd, email, updated) VALUES(1, ?, ?, ?, ?)')
-    .run(ADMIN_ACC, ADMIN_PWD, ADMIN_EMAIL, Date.now());
+  const pwd = ADMIN_PWD || crypto.randomBytes(6).toString('base64url').slice(0, 10);
+  /* 生产：用随机初始密码、或用了内置默认密码 → 必须改密；运维显式给了强 ADMIN_PWD 就不折腾 */
+  const needChange = (!DEV && (!ADMIN_PWD_ENV || ADMIN_PWD_ENV === ADMIN_PWD_DEV)) ? 1 : 0;
+  db.prepare('INSERT INTO admin(id, acc, pwd, email, updated, must_change) VALUES(1, ?, ?, ?, ?, ?)')
+    .run(ADMIN_ACC, pwd, ADMIN_EMAIL, Date.now(), needChange);
+  if (!ADMIN_PWD) console.log('[admin] 首次初始化，管理员初始密码：', pwd, '（登录后会要求立刻修改）');
 }
 
 /* 一次性运维口令：node server.js --reset-admin[ --pwd=xxx]
@@ -133,8 +144,9 @@ if (!db.prepare('SELECT 1 FROM admin WHERE id = 1').get()) {
 if (process.argv.includes('--reset-admin')) {
   const arg = process.argv.find(a => a.startsWith('--pwd='));
   const pwd = arg ? arg.slice(6) : ADMIN_PWD;
-  db.prepare('UPDATE admin SET pwd = ?, fail = 0, code = NULL, code_exp = 0, bind_code = NULL, bind_exp = 0 WHERE id = 1').run(pwd);
-  console.log('管理员密码已重置为：', pwd, '（账号', ADMIN_ACC + '，错误计数已清零）');
+  db.prepare('UPDATE admin SET pwd = ?, fail = 0, code = NULL, code_exp = 0, bind_code = NULL, bind_exp = 0, must_change = ? WHERE id = 1')
+    .run(pwd, DEV ? 0 : 1);
+  console.log('管理员密码已重置为：', pwd, '（账号', ADMIN_ACC + '，错误计数已清零' + (DEV ? '' : '，登录后须改密') + '）');
   process.exit(0);
 }
 
@@ -142,8 +154,13 @@ if (process.argv.includes('--reset-admin')) {
 try {
   const a0 = db.prepare('SELECT pwd, email FROM admin WHERE id = 1').get();
   if (a0 && a0.pwd === 'drf.13810109' && process.env.ADMIN_PWD == null) {
-    db.prepare('UPDATE admin SET pwd = ? WHERE id = 1').run(ADMIN_PWD);
-    console.log('[admin] 默认密码已升级为 Admin@123456');
+    db.prepare('UPDATE admin SET pwd = ? WHERE id = 1').run(ADMIN_PWD || ADMIN_PWD_DEV);
+    console.log('[admin] 默认密码已升级');
+  }
+  /* v1.0.67：还在用内置默认密码的库，生产环境强制下次登录改密 */
+  if (!DEV && a0 && (a0.pwd === ADMIN_PWD_DEV || !a0.pwd) && !a0.must_change) {
+    db.prepare('UPDATE admin SET must_change = 1 WHERE id = 1').run();
+    console.log('[admin] 检测到默认/空密码，已要求登录后强制改密');
   }
   if (a0 && a0.email === 'luanmad_okppt@163.com') {
     db.prepare('UPDATE admin SET email = ? WHERE id = 1').run(ADMIN_EMAIL);
@@ -499,13 +516,24 @@ const mailCfg = () => ({
   port: +(setting('smtp_port', String(SMTP_PORT)) || 465),
   user: setting('smtp_user', SMTP_USER),
   pass: setting('smtp_pass', SMTP_PASS),
-  to: setting('admin_email', ADMIN_EMAIL)
+  to: setting('admin_email', ADMIN_EMAIL),
+  /* v1.0.67：邮件标题前缀，管理员可改；没改过时按环境给默认值，开发带「（开发）」字样便于区分 */
+  subject: setting('mail_subject', DEV_SHOW_CODE ? '坚守阵地（开发）' : '坚守阵地')
 });
-function sendMail(to, subject, text, cfgOverride) {
+/* 把内部写死的「坚守阵地 · xxx」统一换成管理员配置的前缀；只在开头匹配，不改正文 */
+function mailSubjectOf(raw, cfg) {
+  const pre = String((cfg && cfg.subject) || mailCfg().subject || '').trim();
+  const s = String(raw || '');
+  const base = '坚守阵地';
+  const out = (pre && s.startsWith(base)) ? (pre + s.slice(base.length)) : s;
+  return (out || pre).slice(0, 120);
+}
+function sendMail(to, subjectRaw, text, cfgOverride) {
   return new Promise((resolve, reject) => {
     /* v1.0.63：可以拿「还没保存」的一组配置去试发，用来校验新授权码 */
     const c = Object.assign(mailCfg(), cfgOverride || {});
     if (!c.pass) return reject(new Error('未配置发件箱授权码'));
+    const subject = mailSubjectOf(subjectRaw, c);   // v1.0.67：统一套管理员配置的标题前缀
     const sock = tls.connect({ host: c.host, port: c.port, servername: c.host }, () => {});
     let stage = 0, buf = '', settled = false;
     const done = (err) => {
@@ -563,6 +591,9 @@ let AUTH = null;
 AUTH = require('./auth.js')({ db, now, clean, int, audit, sendMail, setting, setSetting, DEV_SHOW_CODE, okJson, readBody, eventLog });
 
 const sessions = new Map();     // token -> {exp, uid}（uid 为空表示管理员）
+/* 强制改密期间仍然可用的后台接口（登录、发码、找回密码、退出、改密本身） */
+const ADMIN_PWD_FREE = ['/api/admin/login', '/api/admin/login-code', '/api/admin/code',
+  '/api/admin/reset', '/api/admin/pwd-first', '/api/admin/pwd', '/api/admin/logout', '/api/admin/me'];
 const evThrottle = new Map();   // ip -> 上次记录事件时间
 const hallGuard = new Map();    // ip -> {n,t} 榜单提交限流
 const newToken = () => crypto.randomBytes(24).toString('hex');
@@ -841,6 +872,29 @@ const server = http.createServer(async (req, res) => {
     }
 
     /* 管理员：登录（密码错 5 次后必须邮箱验证码） */
+    /* v1.0.67：初始/默认密码登录后，除改密外的后台接口一律拦下 */
+    if (p.startsWith('/api/admin/') && !ADMIN_PWD_FREE.includes(p)) {
+      const tk = String(req.headers.authorization || '').replace(/^Bearer\s+/i, '').trim();
+      const ses = tk ? sessions.get(tk) : null;
+      if (ses && ses.exp > now()) {
+        const ad = getAdmin();
+        if (ad && ad.must_change) return okJson(res, { ok: false, error: '首次登录，请先设置新的管理员密码', mustChange: true }, 403);
+      }
+    }
+    /* 初始密码 -> 新密码（只在 must_change 时可用，不需要旧密码） */
+    if (p === '/api/admin/pwd-first' && req.method === 'POST') {
+      if (!auth(req)) return okJson(res, { ok: false, error: '登录已过期' }, 401);
+      const b = await readBody(req);
+      const a = getAdmin();
+      if (!a.must_change) return okJson(res, { ok: false, error: '当前不需要强制改密' });
+      const np = String(b.newPwd || '');
+      if (np.length < 8) return okJson(res, { ok: false, error: '新密码至少 8 位' });
+      if (np === a.pwd) return okJson(res, { ok: false, error: '新密码不能和初始密码一样' });
+      if (np === ADMIN_PWD_DEV) return okJson(res, { ok: false, error: '不能再用内置默认密码' });
+      db.prepare('UPDATE admin SET pwd = ?, must_change = 0, fail = 0, updated = ? WHERE id = 1').run(np, now());
+      audit(ip, 'pwd-first', true, '');
+      return okJson(res, { ok: true });
+    }
     if (p === '/api/admin/login' && req.method === 'POST') {
       const b = await readBody(req);
       const a = getAdmin();
@@ -860,7 +914,7 @@ const server = http.createServer(async (req, res) => {
       const t = newToken();
       sessions.set(t, { exp: now() + 12 * 3600 * 1000 });
       audit(ip, 'login', true, acc);
-      return okJson(res, { ok: true, token: t, email: maskMail(a.email || ADMIN_EMAIL) });
+      return okJson(res, { ok: true, token: t, email: maskMail(a.email || ADMIN_EMAIL), mustChange: !!a.must_change });
     }
 
     /* 管理员：发送验证码（登录被锁 / 找回密码） */
@@ -882,7 +936,7 @@ const server = http.createServer(async (req, res) => {
       const t = newToken();
       sessions.set(t, { exp: now() + 12 * 3600 * 1000 });
       audit(ip, 'login-code', true, '');
-      return okJson(res, { ok: true, token: t });
+      return okJson(res, { ok: true, token: t, mustChange: !!a.must_change });
     }
 
     /* 管理员：找回密码（验证码 + 新密码） */
@@ -907,7 +961,7 @@ const server = http.createServer(async (req, res) => {
       if (String(b.old || '') !== a.pwd) return okJson(res, { ok: false, error: '当前密码不对' });
       const np = String(b.newPwd || '');
       if (np.length < 6) return okJson(res, { ok: false, error: '新密码至少 6 位' });
-      db.prepare('UPDATE admin SET pwd = ?, updated = ? WHERE id = 1').run(np, now());
+      db.prepare('UPDATE admin SET pwd = ?, must_change = 0, updated = ? WHERE id = 1').run(np, now());
       audit(ip, 'pwd', true, '');
       return okJson(res, { ok: true });
     }
@@ -1191,7 +1245,7 @@ const server = http.createServer(async (req, res) => {
     if (p === '/api/admin/mail' && req.method === 'GET') {
       if (!auth(req)) return okJson(res, { ok: false, error: '登录已过期' }, 401);
       const c = mailCfg();
-      return okJson(res, { ok: true, host: c.host, port: c.port, user: c.user, to: c.to, hasPass: !!c.pass, dev: !c.pass });
+      return okJson(res, { ok: true, host: c.host, port: c.port, user: c.user, to: c.to, hasPass: !!c.pass, dev: !c.pass, subject: c.subject, subjectDefault: DEV_SHOW_CODE ? '坚守阵地（开发）' : '坚守阵地' });
     }
     if (p === '/api/admin/mail' && req.method === 'POST') {
       if (!auth(req)) return okJson(res, { ok: false, error: '登录已过期' }, 401);
@@ -1202,7 +1256,8 @@ const server = http.createServer(async (req, res) => {
         port: b.port != null ? int(b.port, 1, 65535) : cur.port,
         user: b.user != null ? clean(b.user, 64) : cur.user,
         to: b.to != null ? clean(b.to, 64) : cur.to,
-        pass: (b.pass != null && b.pass !== '') ? clean(b.pass, 64) : cur.pass
+        pass: (b.pass != null && b.pass !== '') ? clean(b.pass, 64) : cur.pass,
+        subject: (b.subject != null && String(b.subject).trim()) ? clean(b.subject, 40) : cur.subject
       };
       /* v1.0.63：授权码（或 SMTP 服务器/账号）要改，必须先真发一封测试邮件。
          发得出去才落库；发不出去就原样不动，避免「改了保存结果发不出验证码」把自己锁在外面。 */
@@ -1229,11 +1284,12 @@ const server = http.createServer(async (req, res) => {
       if (b.port != null) setSetting('smtp_port', String(next.port));
       if (b.user != null) setSetting('smtp_user', next.user);
       if (b.to != null) setSetting('admin_email', next.to);
+      if (b.subject != null && String(b.subject).trim()) setSetting('mail_subject', next.subject);
       if (passChanged) setSetting('smtp_pass', next.pass);
       if (b.clearPass) setSetting('smtp_pass', '');
       const c = mailCfg();
       audit(ip, 'mail-config', true, c.host + ':' + c.port + (needTest ? ' verified' : ''));
-      return okJson(res, { ok: true, verified: needTest, mailedTo, host: c.host, port: c.port, user: c.user, to: c.to, hasPass: !!c.pass });
+      return okJson(res, { ok: true, verified: needTest, mailedTo, host: c.host, port: c.port, user: c.user, to: c.to, hasPass: !!c.pass, subject: c.subject });
     }
     if (p === '/api/admin/mail-test' && req.method === 'POST') {
       if (!auth(req)) return okJson(res, { ok: false, error: '登录已过期' }, 401);
@@ -1243,15 +1299,19 @@ const server = http.createServer(async (req, res) => {
         host: b.host ? clean(b.host, 64) : cur.host,
         port: b.port ? int(b.port, 1, 65535) : cur.port,
         user: b.user ? clean(b.user, 64) : cur.user,
-        pass: (b.pass && String(b.pass).trim()) ? clean(b.pass, 64) : cur.pass
+        pass: (b.pass && String(b.pass).trim()) ? clean(b.pass, 64) : cur.pass,
+        subject: (b.subject && String(b.subject).trim()) ? clean(b.subject, 40) : cur.subject
       };
       if (!mailTestOk(ip)) return okJson(res, { ok: false, error: '验证太频繁，10 分钟后再试' }, 429);
       try {
         const a = getAdmin();
         const to = ((b.to && String(b.to).trim()) || a.email || cur.to || '').trim();
         if (!to) return okJson(res, { ok: false, error: '还没有收件邮箱：先绑定找回邮箱或填写收码邮箱' });
-        await sendMail(to, '坚守阵地 · 发件箱测试', '这是一封测试邮件，收到说明发件箱配置可用。', cfg);
-        return okJson(res, { ok: true, mailed: true, to: maskMail(to), usedSavedPass: !(b.pass && String(b.pass).trim()) });
+        const kind = ' · 发件箱测试（' + (DEV_SHOW_CODE ? '开发环境' : '生产环境') + '）';
+        await sendMail(to, '坚守阵地' + kind, '这是一封测试邮件，收到说明发件箱配置可用。当前环境：'
+          + (DEV_SHOW_CODE ? '开发（DEV_SHOW_CODE=1）' : '生产') + '，服务端 ' + SERVER_VER + '。', cfg);
+        return okJson(res, { ok: true, mailed: true, to: maskMail(to), usedSavedPass: !(b.pass && String(b.pass).trim()),
+          subject: mailSubjectOf('坚守阵地' + kind, cfg) });
       } catch (e) { return okJson(res, { ok: false, error: String(e.message || e) }); }
     }
 

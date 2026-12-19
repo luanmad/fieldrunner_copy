@@ -74,8 +74,19 @@
       </div>
       <!-- v1.0.66：这行带默认密码，只在开发环境显示（/api/version 的 dev=true），生产默认隐藏 -->
       <p class="hint" id="resetHint" style="margin:10px 0 0;display:none">忘了密码、或发件箱发不出邮件时，在服务器上执行：
-        <code>sudo -u okppt node server.js --reset-admin --pwd=Admin@123456</code>
+        <code>sudo -u okppt node server.js --reset-admin --pwd=新密码</code>
         （先 <code>systemctl stop fr-game</code>，改完再 start），会重置密码并清零错误次数。</p>
+    </div>
+    <!-- v1.0.67：初始/默认密码登录后，先在这儿设新密码 -->
+    <div id="pwdFirst" class="card hide">
+      <b>首次登录 · 先设置新密码</b>
+      <p class="hint" style="margin:6px 0 10px">现在用的还是初始密码（没有默认密码兜底了）。设一个至少 8 位的新密码，设好才能进后台；之后用新密码登录。</p>
+      <label>新密码</label>
+      <input id="fpPwd" type="password" autocomplete="new-password" placeholder="至少 8 位">
+      <label>再输一次</label>
+      <input id="fpPwd2" type="password" autocomplete="new-password" placeholder="再输一次">
+      <div class="row"><button class="pri" id="btnPwdFirst">设置并进入后台</button></div>
+      <div class="msg" id="msgFp"></div>
     </div>
     <div id="codeBox" class="hide">
       <label>邮箱验证码<span class="hint" id="codeTo" style="margin-left:8px;font-weight:400"></span></label>
@@ -177,6 +188,7 @@
       <p class="hint" style="margin:6px 0 8px">开发阶段不填授权码也能用：点「发送验证码」后，验证码会直接显示在页面上。配好发件箱后就会走真实邮件。</p>
       <p class="hint" style="margin:0 0 8px"><b style="color:#ffd166">改授权码会先真发一封测试邮件</b>：发得出去才保存；发不出去（授权码错 / 163 没开 SMTP / 发信风控）就保持原来那套不动。换 SMTP 服务器或发件账号同理。想先试试再保存，可以填好点「发测试邮件」。</p>
       <div class="grid2">
+        <div style="grid-column:1/-1"><label>邮件标题（验证码 / 测试邮件都用它开头，开发环境默认带「（开发）」）</label><input id="mSubj" placeholder="坚守阵地" maxlength="40" autocomplete="off"></div>
         <div><label>SMTP 服务器</label><input id="mHost" placeholder="smtp.163.com" autocomplete="off"></div>
         <div><label>端口</label><input id="mPort" placeholder="465" autocomplete="off"></div>
         <div><label>发件邮箱</label><input id="mUser" placeholder="luanmad_catdefense@163.com" autocomplete="off"></div>
@@ -530,7 +542,11 @@ function showPanel(on) {
 
 $('btnLogin').onclick = async () => {
   const r = await api('/api/admin/login', { method: 'POST', body: JSON.stringify({ acc: $('acc').value, pwd: $('pwd').value }) });
-  if (r.ok) { token = r.token; sessionStorage.setItem('fr.admin.token', token); $('resetBox').classList.add('hide'); showPanel(true); }
+  if (r.ok) {
+    token = r.token; sessionStorage.setItem('fr.admin.token', token); $('resetBox').classList.add('hide');
+    if (r.mustChange) { showPwdFirst(); }          // v1.0.67：初始密码登录，先改密
+    else showPanel(true);
+  }
   else if (r.need === 'code') {
     $('pwdBox').classList.add('hide'); $('codeBox').classList.remove('hide'); restoreCodeTo();
     say('msg1', '密码错误 ' + r.fail + ' 次，需要用邮箱验证码登录（点「发送验证码」，会提示发到哪个邮箱）。', false);
@@ -742,11 +758,12 @@ async function loadMail() {
   if (!r.ok) return;
   $('mHost').value = r.host || ''; $('mPort').value = r.port || '';
   $('mUser').value = r.user || ''; $('mTo').value = r.to || '';
+  $('mSubj').value = r.subject || ''; $('mSubj').placeholder = r.subjectDefault || '坚守阵地';
   say('msg4', r.hasPass ? '已配置授权码，验证码走真实邮件。' : '还没配授权码：验证码会直接显示在页面上（开发模式）。', true);
 }
 /* v1.0.63：改授权码 = 先真发一封测试邮件，发得出去才保存；发不出去保持原样 */
 const mailForm = () => {
-  const o = { host: $('mHost').value.trim(), port: $('mPort').value.trim(), user: $('mUser').value.trim(), to: $('mTo').value.trim() };
+  const o = { host: $('mHost').value.trim(), port: $('mPort').value.trim(), user: $('mUser').value.trim(), to: $('mTo').value.trim(), subject: $('mSubj').value.trim() };
   const pwd = $('mPass').value.trim();
   if (pwd) o.pass = pwd;
   return o;
@@ -776,6 +793,27 @@ $('btnMailTest').onclick = async () => {
       : ('发送失败：' + (r.error || '')), r.ok);
   } finally { btn.disabled = false; btn.textContent = old; }
 };
+
+/* v1.0.67：强制改密 */
+function showPwdFirst() {
+  $('pwdBox').classList.add('hide'); $('codeBox').classList.add('hide'); $('panel').classList.add('hide');
+  $('pwdFirst').classList.remove('hide');
+  say('msgFp', '这是初始密码登录，先把密码改掉才能进后台。', true);
+  try { $('fpPwd').focus(); } catch (e) {}
+}
+$('btnPwdFirst').onclick = async () => {
+  const a = $('fpPwd').value, b = $('fpPwd2').value;
+  if (a.length < 8) return say('msgFp', '新密码至少 8 位', false);
+  if (a !== b) return say('msgFp', '两次输入不一致', false);
+  const r = await api('/api/admin/pwd-first', { method: 'POST', body: JSON.stringify({ newPwd: a }) });
+  if (r.ok) {
+    $('fpPwd').value = ''; $('fpPwd2').value = '';
+    $('pwdFirst').classList.add('hide');
+    say('msg1', '密码已更新，下次用新密码登录。', true);
+    showPanel(true);
+  } else say('msgFp', r.error || '设置失败', false);
+};
+['fpPwd', 'fpPwd2'].forEach(id => { $(id).onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); $('btnPwdFirst').click(); } }; });
 
 $('btnPwd').onclick = async () => {
   const r = await api('/api/admin/pwd', { method: 'POST', body: JSON.stringify({ old: $('oldPwd').value, newPwd: $('newPwd2').value }) });
