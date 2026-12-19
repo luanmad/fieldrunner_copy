@@ -687,7 +687,7 @@
    纯原生 Canvas 2D + 无第三方依赖，单文件可运行
    ========================================================= */
 /* 版本号：发版脚本 deploy/release.sh 只改这一行，页面、/api/version、后台都读它 */
-const GAME_VER = '1.0.57';
+const GAME_VER = '1.0.58';
 const TILE = 48, COLS = 20, ROWS = 12;
 const W = COLS * TILE, H = ROWS * TILE;
 const GATE = { c: COLS - 1, r: 6 };
@@ -5130,10 +5130,13 @@ async function probeSelfHost(force) {
 setTimeout(() => { probeSelfHost(false); }, 300);
 async function apiJson(path, opt) {
   const base = apiBase(); if (!base) return null;
-  const r = await fetch(base + path, Object.assign({
-    headers: Object.assign({ 'Content-Type': 'application/json' }, (opt && opt.token) ? { Authorization: 'Bearer ' + opt.token } : {}),
-    mode: 'cors'
-  }, opt || {}));
+  /* v1.0.58：默认带上登录令牌 —— 否则榜单上报这类请求在后台日志里没有 uid，
+     玩家明明已登录也显示成「游客」 */
+  const o = Object.assign({}, opt || {});
+  const tk = o.token || (typeof acctToken === 'function' ? acctToken() : '');
+  const h = Object.assign({ 'Content-Type': 'application/json' }, tk ? { Authorization: 'Bearer ' + tk } : {});
+  o.mode = o.mode || 'cors';
+  const r = await fetch(base + path, Object.assign({ headers: h }, o));
   let j = null;
   try { j = await r.json(); } catch (e) { j = null; }
   if (!j) return { ok: false, error: 'HTTP ' + r.status };

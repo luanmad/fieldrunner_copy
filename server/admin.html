@@ -93,10 +93,30 @@
       </div>
       <div style="overflow:auto;max-height:56vh">
         <table>
-          <thead><tr><th>#</th><th>名字</th><th>分数</th><th>类型</th><th>通关</th><th>用时</th><th>生命</th><th>金钱</th><th>波次</th><th>地图/难度</th><th>日期</th></tr></thead>
+          <thead><tr><th>#</th><th>名字</th><th>分数</th><th>类型</th><th>通关</th><th>用时</th><th>生命</th><th>金钱</th><th>波次</th><th>地图/难度</th><th>日期</th><th>操作</th></tr></thead>
           <tbody id="tbody"></tbody>
         </table>
       </div>
+    </div>
+
+    <!-- v1.0.58：按玩家清历史记录 -->
+    <div class="card">
+      <div class="row" style="margin-top:0">
+        <b>玩家档案清理</b>
+        <span class="hint">删掉某个玩家的历史记录（榜单成绩 / 云存档 / 行为日志），不可恢复</span>
+      </div>
+      <div class="row">
+        <input id="pName" placeholder="玩家名号，如 大橘为重" style="max-width:240px" autocomplete="off">
+        <button class="ghost" id="btnPlayerFind">查一下</button>
+        <span class="hint" id="pInfo"></span>
+      </div>
+      <div class="row" id="pOpts" style="display:none">
+        <label style="display:inline-flex;align-items:center;gap:6px;margin:0"><input type="checkbox" id="pDelHall" checked style="width:auto"> 榜单成绩</label>
+        <label style="display:inline-flex;align-items:center;gap:6px;margin:0"><input type="checkbox" id="pDelSaves" style="width:auto"> 云存档</label>
+        <label style="display:inline-flex;align-items:center;gap:6px;margin:0"><input type="checkbox" id="pDelEv" style="width:auto"> 行为日志</label>
+        <button class="pri" id="btnPlayerDel">删除这些记录</button>
+      </div>
+      <div class="msg" id="msgP"></div>
     </div>
 
     <div class="card">
@@ -412,6 +432,11 @@ $('btnLogin').onclick = async () => {
   } else say('msg1', '账号或密码不对（已错 ' + (r.fail || 1) + ' 次）', false);
 };
 
+/* v1.0.58：回车直接登录（账号 / 密码 / 验证码 / 新密码四处都支持） */
+['acc', 'pwd'].forEach(id => { $(id).onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); $('btnLogin').click(); } }; });
+$('code').onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); $('btnCodeLogin').click(); } };
+$('newPwd').onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); $('btnReset').click(); } };
+
 $('btnForgot').onclick = () => {
   $('pwdBox').classList.add('hide'); $('codeBox').classList.remove('hide');
   $('resetBox').classList.remove('hide');
@@ -447,9 +472,50 @@ async function loadList() {
   $('tbody').innerHTML = r.rows.map((x, i) => '<tr><td class="medal">' + (i + 1) + '</td><td>' + esc(x.name) + '</td><td class="medal">' + x.score +
     '</td><td>' + (x.relay ? '接力' : '正式') + '</td><td>' + (x.win ? '✓' : '') + '</td><td>' + fmt(x.ms) + '</td><td>' + x.lives + '</td><td>$' + x.money +
     '</td><td>' + x.wave + '</td><td>' + esc(x.map) + '/' + esc(x.diff) + '</td><td>' + new Date(x.date || 0).toLocaleString('zh-CN') +
+    '</td><td><button class="ghost" data-del="' + x.id + '" data-name="' + esc(x.name) + '" style="padding:2px 8px">删</button>' +
     '</td></tr>').join('');
   window.__rows = r.rows;
 }
+/* v1.0.58：每行一个「删」，直接删掉这一条榜单记录（按 id，不影响这个人的其它记录） */
+$('tbody').onclick = async e => {
+  const b = e.target.closest('button[data-del]'); if (!b) return;
+  const id = +b.dataset.del, nm = b.dataset.name;
+  if (!confirm('删除「' + nm + '」这一条成绩？不可恢复。')) return;
+  const r = await api('/api/admin/hall/' + id, { method: 'DELETE' });
+  say('msg2', r.ok ? ('已删除「' + nm + '」这一条') : (r.error || '删除失败'), r.ok);
+  if (r.ok) loadList();
+};
+/* ---------- 玩家档案清理 ---------- */
+let pFound = null;
+async function playerFind() {
+  const name = $('pName').value.trim();
+  if (!name) { say('msgP', '先填个名号', false); return; }
+  const r = await api('/api/admin/player?name=' + encodeURIComponent(name));
+  if (!r.ok) { $('pOpts').style.display = 'none'; say('msgP', r.error || '查不到', false); return; }
+  pFound = r;
+  $('pOpts').style.display = 'flex';
+  $('pInfo').textContent = name + '：榜单 ' + r.hall + ' 条（今日挑战 ' + r.daily + '）· 云存档 ' + r.saves + ' 份 · 行为日志 ' + r.events + ' 条'
+    + (r.user ? ' · 有账号' : ' · 无账号');
+  say('msgP', r.hall + r.saves + r.events === 0 ? '这个名号没有任何记录' : '确认范围后点删除', true);
+}
+$('btnPlayerFind').onclick = playerFind;
+$('pName').onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); playerFind(); } };
+$('btnPlayerDel').onclick = async () => {
+  if (!pFound) return;
+  const name = pFound.name;
+  const hall = $('pDelHall').checked, saves = $('pDelSaves').checked, events = $('pDelEv').checked;
+  if (!hall && !saves && !events) return say('msgP', '至少勾一项', false);
+  const parts = [];
+  if (hall) parts.push('榜单 ' + pFound.hall + ' 条');
+  if (saves) parts.push('云存档 ' + pFound.saves + ' 份');
+  if (events) parts.push('行为日志 ' + pFound.events + ' 条');
+  if (!confirm('确认删除「' + name + '」的 ' + parts.join(' + ') + '？不可恢复。')) return;
+  const r = await api('/api/admin/player', { method: 'DELETE', body: JSON.stringify({ name, hall, saves, events }) });
+  if (r.ok) {
+    say('msgP', '已删除：榜单 ' + r.hall + ' 条 · 云存档 ' + r.saves + ' 份 · 日志 ' + r.events + ' 条', true);
+    loadList(); playerFind();
+  } else say('msgP', r.error || '删除失败', false);
+};
 const esc = s => String(s == null ? '' : s).replace(/[<>&"]/g, c => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;', '"': '&quot;' }[c]));
 const fmt = ms => { const s = Math.round((ms || 0) / 1000); return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'); };
 
@@ -654,7 +720,8 @@ if (token) showPanel(true);
 (function verLine() {
   const el = document.getElementById('verLine');
   if (!el) return;
-  fetch('/api/version', { cache: 'no-store' }).then(r => r.json()).then(j => {
+  /* v1.0.58：必须带 APPBASE，站点挂在子路径时 '/api/version' 会打到根目录 404（页面显示「读取失败」） */
+  fetch(APPBASE + '/api/version', { cache: 'no-store' }).then(r => r.json()).then(j => {
     if (!j || !j.ok) { el.textContent = '版本：读取失败'; return; }
     const t = j.index_mtime ? new Date(j.index_mtime * 1000).toLocaleString('zh-CN') : '未知';
     const same = j.game && j.server && j.game === j.server;

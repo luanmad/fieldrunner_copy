@@ -28,7 +28,7 @@ const crypto = require('node:crypto');
 const tls = require('node:tls');
 
 /* 服务端版本：与 index.html 里的 GAME_VER 一起由 deploy/release.sh 自动改 */
-const SERVER_VER = '1.0.57';
+const SERVER_VER = '1.0.58';
 const PORT = +(process.env.PORT || 8787);
 const DB_PATH = process.env.DB_PATH || path.join(__dirname, 'data', 'hall.db');
 const ADMIN_ACC = process.env.ADMIN_ACC || 'admin';
@@ -693,7 +693,8 @@ const server = http.createServer(async (req, res) => {
         return okJson(res, { ok: false, error: '提交太频繁，1 分钟后再试' }, 429);
       }
       const body = await readBody(req);
-      try { eventLog(req, ip, 'hall-upload', (body.rec && (body.rec.map + '/' + body.rec.diff + '/' + body.rec.mode + ' 波' + (body.rec.wave || 0))) || ''); } catch (e) {}
+      /* v1.0.58：带上上报的名字，否则没带 token 的请求在后台日志里一律显示「游客」 */
+      try { eventLog(req, ip, 'hall-upload', (body.rec && (body.rec.map + '/' + body.rec.diff + '/' + body.rec.mode + ' 波' + (body.rec.wave || 0))) || '', { name: clean(body.name, 16) }); } catch (e) {}
       const name = clean(body.name, 16).trim() || '无名氏';
       const fromName = clean(body.fromName, 16).trim();
       const r = body.rec || {};
@@ -965,6 +966,50 @@ const server = http.createServer(async (req, res) => {
       db.prepare('DELETE FROM hall').run();
       audit(ip, 'clear', true, '');
       return okJson(res, { ok: true });
+    }
+
+    /* 管理员：查某个玩家留下了哪些记录（榜单 / 云存档 / 行为日志 / 账号） */
+    if (p === '/api/admin/player' && req.method === 'GET') {
+      if (!auth(req)) return okJson(res, { ok: false, error: '登录已过期' }, 401);
+      const name = clean(new URL(req.url, 'http://x').searchParams.get('name') || '', 16).trim();
+      if (!name) return okJson(res, { ok: false, error: '要给个名号' }, 400);
+      const cnt = (sql, ...a) => { try { return db.prepare(sql).get(...a).c; } catch (e) { return 0; } };
+      const rows = db.prepare('SELECT ' + ROW_FIELDS + ',daily FROM hall WHERE name = ? ' + ORDER).all(name);
+      return okJson(res, {
+        ok: true, name, rows,
+        hall: rows.length,
+        daily: rows.filter(r => r.daily).length,
+        saves: cnt('SELECT COUNT(*) AS c FROM saves WHERE owner = ?', name),
+        events: cnt('SELECT COUNT(*) AS c FROM event WHERE name = ?', name),
+        user: (db.prepare('SELECT id, name FROM users WHERE name = ?').get(name) || {}).id || 0
+      });
+    }
+
+    /* 管理员：删除某个玩家的历史记录（按需要勾选榜单 / 云存档 / 行为日志） */
+    if (p === '/api/admin/player' && req.method === 'DELETE') {
+      if (!auth(req)) return okJson(res, { ok: false, error: '登录已过期' }, 401);
+      const b = await readBody(req);
+      const name = clean(b.name, 16).trim();
+      if (!name) return okJson(res, { ok: false, error: '要给个名号' }, 400);
+      const del = { hall: 0, saves: 0, events: 0 };
+      try { if (b.hall !== false) del.hall = db.prepare('DELETE FROM hall WHERE name = ?').run(name).changes; } catch (e) { del.hall = -1; }
+      try { if (b.saves) del.saves = db.prepare('DELETE FROM saves WHERE owner = ?').run(name).changes; } catch (e) { del.saves = -1; }
+      try { if (b.events) del.events = db.prepare('DELETE FROM event WHERE name = ?').run(name).changes; } catch (e) { del.events = -1; }
+      audit(ip, 'player-del', true, name + ' hall:' + del.hall + ' saves:' + del.saves + ' ev:' + del.events);
+      try { eventLog(req, ip, 'player-del', name + ' · 榜' + del.hall + ' · 存档' + del.saves + ' · 日志' + del.events, 'admin'); } catch (e) {}
+      return okJson(res, Object.assign({ ok: true }, del));
+    }
+
+    /* 管理员：删单条榜单记录 */
+    if (p.startsWith('/api/admin/hall/') && req.method === 'DELETE') {
+      if (!auth(req)) return okJson(res, { ok: false, error: '登录已过期' }, 401);
+      const id = +p.slice('/api/admin/hall/'.length);
+      if (!id) return okJson(res, { ok: false, error: 'id 不对' }, 400);
+      const old = db.prepare('SELECT name, daily, score FROM hall WHERE id = ?').get(id);
+      if (!old) return okJson(res, { ok: false, error: '这行已经不在了' }, 404);
+      db.prepare('DELETE FROM hall WHERE id = ?').run(id);
+      audit(ip, 'hall-del', true, old.name + ' ' + old.score + (old.daily ? ' ' + old.daily : ''));
+      return okJson(res, { ok: true, name: old.name });
     }
 
     /* 管理员：导入（覆盖合并，逐条取优） */
