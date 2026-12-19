@@ -7,6 +7,10 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="坚守阵地复刻版">
+<meta name="theme-color" content="#141a21">
+<meta name="description" content="Fieldrunners 网页复刻：摆塔折路，守住基地。支持离线玩、手机全屏。">
+<link rel="manifest" href="./manifest.webmanifest">
+<link rel="apple-touch-icon" href="./icon-192.png">
 <title>坚守阵地复刻版</title>
 <style>
   :root{
@@ -203,6 +207,12 @@
     color:#dbe6f2;background:linear-gradient(180deg,#3a444f,#252c34);border:1px solid #4d5865;
     border-radius:10px;padding:9px 10px;}
   #shareBox .sbr button.pri{color:#2b1806;background:linear-gradient(180deg,#ffd166,#f0a72e);border-color:#ffdf95;font-weight:800;}
+  .rpcv{margin:8px 0 10px;border-radius:12px;overflow:hidden;border:1px solid #38424f;}
+  .rpcv canvas{display:block;width:100%;height:auto;}
+  .rpbar{display:flex;align-items:center;gap:10px;margin:2px 0 8px;}
+  .rpbar input[type=range]{flex:1;accent-color:#ee7d1e;}
+  .halltabs{display:flex;align-items:center;gap:8px;margin:2px 0 10px;flex-wrap:wrap;}
+  .halltabs em{font-style:normal;color:#8b95a3;font-size:11.5px;}
   /* v1.0.48：结算页「分享成绩卡」放大成次级主按钮（原来和「换个地图」同款小灰钮，根本看不见） */
   #overlay .shareBtn{font:inherit;font-size:13.5px;font-weight:800;cursor:pointer;color:#ffd166;
     background:linear-gradient(180deg,rgba(255,209,102,.20),rgba(255,209,102,.06));
@@ -673,7 +683,7 @@
    纯原生 Canvas 2D + 无第三方依赖，单文件可运行
    ========================================================= */
 /* 版本号：发版脚本 deploy/release.sh 只改这一行，页面、/api/version、后台都读它 */
-const GAME_VER = '1.0.51';
+const GAME_VER = '1.0.53';
 const TILE = 48, COLS = 20, ROWS = 12;
 const W = COLS * TILE, H = ROWS * TILE;
 const GATE = { c: COLS - 1, r: 6 };
@@ -1188,6 +1198,8 @@ function newGame(mapKey, diffKey, modeKey) {
     skillCd: { air: 0, freeze: 0 }, aim: null
   };
   G.mut = SEL.mut; G.timeLeft = null; G.escort = null;
+  G.daily = null;            // 普通开局不带每日标记；每日挑战在开完局后单独置上
+  G.replay = [];             // 战报快照
   G._shot = ''; G._hallRec = null; G._hallSaved = false;
   applyMut(G);
   applyMap(G.map);
@@ -1578,6 +1590,7 @@ function buildWave(w) {
 
 function startWave(early) {
   if (G.phase !== 'prep' || G.over) return;
+  if (G.replay && !G.replay.length) replaySnap('开局');
   if (early) {
     const bonus = Math.max(0, Math.floor(G.prep * 2));
     G.money += bonus;
@@ -1648,12 +1661,88 @@ function endWave() {
     toast('第 ' + G.wave + ' 波结束，奖励 $' + bonus);
     renderPanel();
   }
+  replaySnap(G.over ? '通关' : '');
   rebuildHud();
 }
 
 /* =========================================================
-   敌人生成与移动
+   战报（v1.0.53）：每波结束记一帧「塔布局 + 经济 + 路径」，结束后可回看
+   —— 这是快照回放，不是逐帧重演（不重放子弹与怪物走位），用来复盘布局怎么一步步长出来的
    ========================================================= */
+const REPLAY_KEY = 'fr.replay.v1';
+function replaySnap(tag) {
+  if (!G || G.over && tag !== '失守' && tag !== '通关') return;
+  if (!G.replay) G.replay = [];
+  const p = [];
+  try { for (const k of pathCells()) { const a = k.split(','); p.push([+a[0], +a[1]]); } } catch (e) {}
+  const tw = G.towers.map(t => [t.c, t.r, Math.max(0, TOWER_ORDER.indexOf(t.key)), t.level | 0]);
+  G.replay.push({ w: G.wave, l: G.lives, m: Math.round(G.money), s: Math.round(G.score),
+    t: Math.round((G.playT || 0) * 10) / 10, tag: tag || '', p, tw });
+  if (G.replay.length > 130) G.replay.shift();
+  replaySave();
+}
+function replaySave() {
+  try {
+    const meta = { map: G.map, diff: G.diff, mode: G.mode, mut: G.mut, daily: G.daily || null, date: Date.now(),
+      total: G.totalWaves || 0, result: G.over ? (G.lives > 0 ? '通关' : '失守') : '进行中' };
+    let str = JSON.stringify({ meta, frames: G.replay });
+    while (str.length > 2.2e6 && G.replay.length > 8) { G.replay.shift(); str = JSON.stringify({ meta, frames: G.replay }); }
+    lsSet(REPLAY_KEY, str);
+  } catch (e) {}
+}
+function replayLoad() {
+  try { return JSON.parse(lsGet(REPLAY_KEY) || 'null'); } catch (e) { return null; }
+}
+
+/* 把一帧画到回放画布上 */
+function drawReplayFrame(cv, fr, meta) {
+  const c = cv.getContext('2d');
+  const SW = 960, SH = 576;
+  if (cv.width !== SW) { cv.width = SW; cv.height = SH; }
+  c.setTransform(1, 0, 0, 1, 0, 0);
+  c.fillStyle = '#20361f'; c.fillRect(0, 0, SW, SH);
+  // 棋盘格
+  for (let r = 0; r < ROWS; r++) for (let cc = 0; cc < COLS; cc++) {
+    c.fillStyle = ((r + cc) % 2) ? 'rgba(255,255,255,.030)' : 'rgba(0,0,0,.045)';
+    c.fillRect(cc * TILE, r * TILE, TILE, TILE);
+  }
+  // 路径
+  if (fr.p) for (const q of fr.p) {
+    c.fillStyle = 'rgba(226,196,140,.85)';
+    c.fillRect(q[0] * TILE, q[1] * TILE, TILE, TILE);
+  }
+  // 塔
+  for (const t of (fr.tw || [])) {
+    const key = TOWER_ORDER[t[2]] || 'gatling';
+    const col = (TOWERS[key] && TOWERS[key].accent) || '#c9d5e2';
+    const x = t[0] * TILE, y = t[1] * TILE;
+    c.fillStyle = 'rgba(0,0,0,.45)';
+    c.fillRect(x + 3, y + 3, TILE - 6, TILE - 6);
+    c.fillStyle = col;
+    c.fillRect(x + 5, y + 5, TILE - 10, TILE - 10);
+    c.strokeStyle = 'rgba(0,0,0,.55)'; c.lineWidth = 1;
+    c.strokeRect(x + 5.5, y + 5.5, TILE - 11, TILE - 11);
+    c.fillStyle = '#12161b';
+    c.font = 'bold 13px sans-serif';
+    c.fillText(String(t[3] | 0), x + 9, y + TILE - 11);      // 等级
+  }
+  // 入口 / 基地
+  c.fillStyle = '#ff5b4a';
+  if (fr.p && fr.p.length) { const e = fr.p[0]; c.fillRect(e[0] * TILE + 2, e[1] * TILE + 2, TILE - 4, TILE - 4); }
+  c.fillStyle = '#7ef29a';
+  if (fr.p && fr.p.length) { const e = fr.p[fr.p.length - 1]; c.fillRect(e[0] * TILE + 2, e[1] * TILE + 2, TILE - 4, TILE - 4); }
+  // 文字
+  c.fillStyle = 'rgba(0,0,0,.55)'; c.fillRect(0, 0, SW, 34);
+  c.fillStyle = '#e3eaf2'; c.font = 'bold 16px sans-serif';
+  c.fillText('第 ' + fr.w + ' 波 · 生命 ' + fr.l + ' · $' + fr.m + ' · 分 ' + fr.s + ' · ' + fr.t + 's'
+    + (fr.tag ? ' · ' + fr.tag : ''), 12, 23);
+}
+function showReplay() {
+  const rp = replayLoad();
+  if (!rp || !rp.frames || !rp.frames.length) { toast('这局还没留下战报（要从第 1 波开始打）'); return; }
+  showOverlay('replay');
+}
+
 const DODGE_ON = true, DODGE_CHANCE = 0.35;
 let AIR_HP_K = 0.85;                     // 空中单位的血量系数（独立曲线，实测标定）   // 子弹类塔对高速目标的闪避率
 const BAL = { hugPath: false, rangeK: 0.78, dmgK: 0.78, dmgKChal: 1.30, priceWave: 0.0, priceMax: 1.0, wallPrice: 5, heavyK: { tank: 1.60, robot: 1.85, boss: 1.60 }, heavyKChal: 1.0, hpLin: 0.14, hpExp: 2.0, hpDiv: 27, hpAll: { easy: 1.15, normal: 1.25, hard: 1.35 }, killRate: 0.34, bonusBase: 5, bonusPerWave: 1.3, hundredCap: 9, bossHpK: 0.80 };
@@ -1962,7 +2051,7 @@ function leak(e) {
   G.lives -= e.def.dmgGate;
   G.shake = 0.55; G.hurt = 0.55; G.flash = 0.16; G.hitstop = Math.max(G.hitstop, .07);
   sfx('leak');
-  if (G.lives <= 0) { G.lives = 0; G.over = true; clearSave(); tel('game-end', '失守 · 第 ' + G.wave + ' 波 · 分数 ' + Math.round(G.score)); showOverlay('lose'); sfx('lose'); }
+  if (G.lives <= 0) { G.lives = 0; G.over = true; clearSave(); replaySnap('失守'); tel('game-end', '失守 · 第 ' + G.wave + ' 波 · 分数 ' + Math.round(G.score)); showOverlay('lose'); sfx('lose'); }
   rebuildHud();
 }
 
@@ -2109,7 +2198,7 @@ function updateEscort(dt) {
     G.lives -= 3; G.shake = .55; G.flash = .16; G.hurt = .5; G.hitstop = Math.max(G.hitstop, .09);
     explosion(es.x, es.y, 52); sfx('boom');
     G.banner = { text: '补给车被摧毁 · ❤ -3', life: 1.9, max: 1.9, color: '#ff7a5a' };
-    if (G.lives <= 0) { G.lives = 0; G.over = true; clearSave(); tel('game-end', '失守 · 第 ' + G.wave + ' 波 · 分数 ' + Math.round(G.score)); showOverlay('lose'); sfx('lose'); }
+    if (G.lives <= 0) { G.lives = 0; G.over = true; clearSave(); replaySnap('失守'); tel('game-end', '失守 · 第 ' + G.wave + ' 波 · 分数 ' + Math.round(G.score)); showOverlay('lose'); sfx('lose'); }
     rebuildHud();
     return;
   }
@@ -4329,6 +4418,7 @@ function step(dt) {
     G.timeLeft -= dt;
     if (G.timeLeft <= 0) {
       G.timeLeft = 0; G.over = true; clearSave(); tel('game-end', '超时 · 第 ' + G.wave + ' 波');
+      replaySnap('失守');
       showOverlay('lose'); sfx('lose'); rebuildHud();
       return;
     }
@@ -5014,17 +5104,66 @@ function tel(act, detail) {
       body: JSON.stringify({ act: act, detail: String(detail == null ? '' : detail) }) }).catch(() => {});
   } catch (e) {}
 }
-async function hallPull() {
+/* 榜单范围：'all' 总榜 / 'week' 本周榜 / 'daily' 今日挑战榜（后两者单独存内存，不覆盖本地总榜缓存） */
+let HALL_RANGE = 'all';
+let HALL_WEEK = null;
+let HALL_DAILY = null;
+
+/* ---------- 每日挑战 ----------
+   规则：地图固定草地，难度/模式/变体按「北京日期」哈希轮换，当天所有玩家同一份配置。
+   服务端 /api/daily 是权威；没服务端（离线 / 静态托管）时用同一套哈希本地算，保证配置一致。 */
+let DAILY = null;
+function cnDateStr(ts) {
+  const d = new Date((ts || Date.now()) + 8 * 3600e3);
+  return d.toISOString().slice(0, 10);
+}
+function dailyLocal() {
+  const date = cnDateStr();
+  let h = 2166136261;
+  for (const ch of date) { h ^= ch.charCodeAt(0); h = Math.imul(h, 16777619) >>> 0; }
+  const diffs = ['easy', 'normal', 'hard'], modes = ['classic', 'hundred', 'endless'],
+        muts = ['none', 'cap', 'noheavy', 'timer', 'escort'];
+  return { date, map: 'grasslands', diff: diffs[h % diffs.length],
+           mode: modes[(h >>> 5) % modes.length], mut: muts[(h >>> 11) % muts.length], count: 0 };
+}
+async function dailyLoad() {
+  if (apiBase()) {
+    try {
+      const j = await apiJson('/api/daily');
+      if (j && j.ok) { DAILY = { date: j.date, map: j.map, diff: j.diff, mode: j.mode, mut: j.mut, count: j.count || 0 }; return DAILY; }
+    } catch (e) {}
+  }
+  DAILY = dailyLocal();
+  return DAILY;
+}
+function dailyText(d) {
+  if (!d) return '每日挑战';
+  return '今日挑战 · ' + (DIFFS[d.diff] ? DIFFS[d.diff].name : d.diff)
+    + ' · ' + (MODES[d.mode] ? MODES[d.mode].name : d.mode)
+    + (d.mut && d.mut !== 'none' && MUTS[d.mut] ? ' · ' + MUTS[d.mut].name : '');
+}
+function hallNorm(rows) {
+  return (rows || []).map(x => ({
+    id: x.id, name: x.name, score: x.score, ms: x.ms, lives: x.lives, money: x.money,
+    wave: x.wave, map: x.map, diff: x.diff, mode: x.mode, mut: x.mut, win: !!x.win,
+    kills: x.kills, leaks: x.leaks, saved: !!x.saved, relay: !!x.relay, date: x.date,
+    daily: x.daily || null, shot: '', hasShot: !!x.shotLen
+  }));
+}
+async function hallPull(range) {
   if (!apiBase()) return false;
+  const wk = range === 'week', dl = range === 'daily';
   try {
-    const j = await apiJson('/api/hall');
+    const url = wk ? '/api/hall?range=week'
+              : dl ? ('/api/hall?range=daily' + (DAILY && DAILY.date ? ('&date=' + DAILY.date) : ''))
+              : '/api/hall';
+    const j = await apiJson(url);
     if (!j || !j.ok) return false;
+    const rows = hallNorm(j.rows);
+    if (wk) { HALL_WEEK = rows; return true; }
+    if (dl) { HALL_DAILY = rows; return true; }
     anonMerge(hallAll());
-    hallWrite((j.rows || []).map(x => ({
-      id: x.id, name: x.name, score: x.score, ms: x.ms, lives: x.lives, money: x.money,
-      wave: x.wave, map: x.map, diff: x.diff, mode: x.mode, mut: x.mut, win: !!x.win,
-      kills: x.kills, leaks: x.leaks, saved: !!x.saved, relay: !!x.relay, date: x.date, shot: '', hasShot: !!x.shotLen
-    })));
+    hallWrite(rows);
     return true;
   } catch (e) { return false; }
 }
@@ -5136,7 +5275,7 @@ function hallRec(win) {
   return { score: Math.round(G.score), ms: Math.round((G.playT || 0) * 1000), lives: G.lives,
     money: Math.round(G.money), wave: G.wave, map: G.map, diff: G.diff, mode: G.mode,
     mut: G.mut || 'none', win: !!win, relay: G.relayFrom ? 1 : 0, kills: G.kills || 0,
-    leaks: (G.stat && G.stat.leaks) || 0, date: Date.now(), shot: G._shot || '' };
+    leaks: (G.stat && G.stat.leaks) || 0, date: Date.now(), daily: G.daily || null, shot: G._shot || '' };
 }
 function hallRows(top, clickable) {
   const medal = ['①', '②', '③'];
@@ -5254,8 +5393,21 @@ function showHallShot(r) {
     '<p><b>' + r.score + '</b> 分 · ' + (r.win ? '通关' : '第 ' + r.wave + ' 波失守') + ' · 用时 <b>' + hallTime(r.ms) + '</b> · ❤' + r.lives + ' · $' + r.money + '</p>' +
     '<p style="color:#8b95a3;font-size:12px;margin:2px 0 6px">' + (MAPS[r.map] ? MAPS[r.map].name : '-') + ' · ' + (DIFFS[r.diff] ? DIFFS[r.diff].name : '-') + ' · ' + new Date(r.date || Date.now()).toLocaleDateString('zh-CN', { year: 'numeric', month: '2-digit', day: '2-digit' }) + '</p>' +
     '<div class="hallshot"><img src="' + r.shot + '" alt="终局战场"></div>' +
-    '<div class="go"><button class="big" id="hsBack">返回榜单</button></div>';
+    '<div class="go"><button class="big" id="hsAgain">同图再战</button><button class="btn" id="hsBack">返回榜单</button></div>'
+    + '<p class="hallnote">同图再战 = 用这条记录的地图 / 难度 / 模式 / 挑战变体直接开新局，目标是超过它。</p>';
   document.getElementById('hsBack').onclick = () => showOverlay('hall');
+  const hsa = document.getElementById('hsAgain');
+  if (hsa) hsa.onclick = () => {
+    const mk = MAPS[r.map] ? r.map : 'grasslands';
+    const dk = DIFFS[r.diff] ? r.diff : 'normal';
+    const md = MODES[r.mode] ? r.mode : 'classic';
+    if (mapLocked(mk)) { toast('「' + MAPS[mk].name + '」还没解锁，先打够星'); return; }
+    SEL.map = mk; SEL.diff = dk; SEL.mode = md;
+    if (MUTS[r.mut]) SEL.mut = r.mut;
+    saveSel(); clearSave(); newGame(mk, dk, md); G.started = true;
+    overlay.style.display = 'none';
+    toast('同图再战：' + MAPS[mk].name + ' · ' + DIFFS[dk].name, 2000);
+  };
   overlayX(() => { overlay.style.display = 'none'; });
 }
 
@@ -5337,6 +5489,8 @@ function showOverlay(kind) {
       '<div class="go">' +
         (hasSave ? '<button class="big" id="ovGo">继续第 ' + savedNext + ' 波</button>' : '') +
         '<button class="' + (hasSave ? 'btn' : 'big') + '" id="ovStart">' + (hasSave ? '按上方设置开新局' : '开始布防') + '</button>' +
+        '<button class="btn" id="ovDaily" title="每天 0 点（北京时间）换一套固定配置，所有人打同一份">'
+          + (DAILY ? dailyText(DAILY) : '今日挑战') + (DAILY && DAILY.count ? ' · 已有 ' + DAILY.count + ' 人' : '') + '</button>' +
         '<button class="btn" id="ovHallHome">PK 榜</button>' +
         (slotAll().length ? '<button class="btn" id="ovSlots">存档 ' + slotAll().length + '</button>' : '') +
       '</div>';
@@ -5373,6 +5527,20 @@ function showOverlay(kind) {
       const st = document.getElementById('ovStart');
       if (st) st.click();
     });
+    const ovd = document.getElementById('ovDaily');
+    if (ovd) ovd.onclick = async () => {
+      const d = DAILY || await dailyLoad();
+      if (!d) return toast('拿不到今日配置');
+      SEL.map = d.map; SEL.diff = d.diff; SEL.mode = d.mode; if (MUTS[d.mut]) SEL.mut = d.mut;
+      saveSel(); clearSave();
+      newGame(d.map, d.diff, d.mode);
+      G.daily = d.date;
+      G.started = true; G.phase = 'prep'; G.prep = PREP_TIME;
+      overlay.style.display = 'none';
+      updateHudPrep();
+      ac(); musicStart();
+      toast(dailyText(d) + ' · ' + d.date, 2600);
+    };
     document.getElementById('ovStart').onclick = () => {
       clearSave();
       newGame(SEL.map, SEL.diff, SEL.mode);
@@ -5399,13 +5567,17 @@ function showOverlay(kind) {
       tips.map(t => '<p style="color:#8b95a3">' + t + '</p>').join('') +
       '<p style="color:#8b95a3">本局用时 <b>' + hallTime(G._hallRec.ms) + '</b>（按 1× 折算） · 剩余金钱 <b>$' + Math.round(G.money) + '</b> · ' + MAPS[G.map].name + ' · ' + DIFFS[G.diff].name + '</p>' +
       hallSaveHTML() +
-      '<div class="go"><button class="big" id="ovAgain">再来一局</button><button class="shareBtn" id="ovShare">分享成绩卡</button><button class="btn" id="ovMenu">换个地图</button><button class="btn" id="ovHall">PK 榜</button></div>';
+      '<div class="go"><button class="big" id="ovAgain">同图再战</button><button class="shareBtn" id="ovShare">分享成绩卡</button><button class="btn" id="ovReplay">看战报</button><button class="btn" id="ovMenu">换个地图</button><button class="btn" id="ovHall">PK 榜</button></div>'
+      + '<p class="hallnote">同图再战保持当前地图 / 难度 / 模式 / 挑战变体，直接从第 1 波重开；「看战报」逐波回看塔是怎么铺起来的。</p>';
     document.getElementById('ovAgain').onclick = () => {
+      SEL.mut = G.mut || SEL.mut; saveSel();
       clearSave(); newGame(G.map, G.diff, G.mode); G.started = true;
       overlay.style.display = 'none';
     };
     const sb2 = document.getElementById('ovShare');
     if (sb2) sb2.onclick = () => { G._autoToSlots = false; clearTimeout(G._slotsT); shareScoreCard(false); };
+    const rpb2 = document.getElementById('ovReplay');
+    if (rpb2) rpb2.onclick = () => { G._autoToSlots = false; clearTimeout(G._slotsT); showReplay(); };
     document.getElementById('ovMenu').onclick = () => { clearSave(); showOverlay('start'); };
     const hb2 = document.getElementById('ovHall');
     if (hb2) hb2.onclick = () => { hallWireSave(); showOverlay('hall'); };
@@ -5429,31 +5601,99 @@ function showOverlay(kind) {
         ? '<p style="color:#ffd166;font-weight:800">解锁新地图：' + G._newUnlock.map(k => MAPS[k].name).join('、') + '！</p>' : '') +
       '<p style="color:#8b95a3">' + MAPS[G.map].name + ' · ' + DIFFS[G.diff].name + ' 通关（本图最佳 ★' + mapStars(G.map) + '）。用时 <b>' + hallTime(G._hallRec.ms) + '</b>。</p>' +
       hallSaveHTML() +
-      '<div class="go"><button class="big" id="ovAgain">再打一局</button><button class="shareBtn" id="ovShare">分享成绩卡</button><button class="btn" id="ovMenu">换个地图</button><button class="btn" id="ovHall">PK 榜</button></div>';
+      '<div class="go"><button class="big" id="ovAgain">同图再战</button><button class="shareBtn" id="ovShare">分享成绩卡</button><button class="btn" id="ovReplay">看战报</button><button class="btn" id="ovMenu">换个地图</button><button class="btn" id="ovHall">PK 榜</button></div>';
     document.getElementById('ovAgain').onclick = () => {
+      SEL.mut = G.mut || SEL.mut; saveSel();
       clearSave(); newGame(G.map, G.diff, G.mode); G.started = true;
       overlay.style.display = 'none';
     };
     const sb1 = document.getElementById('ovShare');
     if (sb1) sb1.onclick = () => { G._autoToSlots = false; clearTimeout(G._slotsT); shareScoreCard(true); };
+    const rpb1 = document.getElementById('ovReplay');
+    if (rpb1) rpb1.onclick = () => { G._autoToSlots = false; clearTimeout(G._slotsT); showReplay(); };
     document.getElementById('ovMenu').onclick = () => { clearSave(); showOverlay('start'); };
     const hb = document.getElementById('ovHall');
     if (hb) hb.onclick = () => { hallWireSave(); showOverlay('hall'); };
     hallWireSave();
     overlayX(() => { overlay.style.display = 'none'; syncPauseTag(); updateHudPrep(); });
     if (stars === 3) unlockAch('star3');
+  } else if (kind === 'replay') {
+    const rp = replayLoad();
+    const frames = (rp && rp.frames) || [];
+    if (!frames.length) {
+      ovcard.innerHTML = '<h1>战报 <span>REPLAY</span></h1>'
+        + '<p style="color:#8b95a3">这局还没有战报。战报从第 1 波开始记录，读档接手的局、或在第 1 波之前退出都不会有。</p>'
+        + '<div class="go"><button class="big" id="rpBack">返回</button></div>';
+      document.getElementById('rpBack').onclick = () => showOverlay(G && G.over ? (G.lives > 0 ? 'win' : 'lose') : 'start');
+      return;
+    }
+    const meta = rp.meta || {};
+    ovcard.innerHTML =
+      '<h1>战报 <span>REPLAY</span></h1>' +
+      '<p>' + (MAPS[meta.map] ? MAPS[meta.map].name : '-') + ' · ' + (DIFFS[meta.diff] ? DIFFS[meta.diff].name : '-')
+        + ' · ' + (MODES[meta.mode] ? MODES[meta.mode].name : '-')
+        + (meta.mut && meta.mut !== 'none' && MUTS[meta.mut] ? ' · ' + MUTS[meta.mut].name : '')
+        + (meta.daily ? ' · 每日挑战 ' + meta.daily : '')
+        + ' · 共 <b>' + frames.length + '</b> 帧' + (meta.result ? ' · ' + meta.result : '') + '</p>' +
+      '<div class="rpcv"><canvas id="rpCv"></canvas></div>' +
+      '<div class="rpbar"><button class="btn" id="rpPrev">上一波</button>' +
+        '<input id="rpRange" type="range" min="0" max="' + (frames.length - 1) + '" value="' + (frames.length - 1) + '">' +
+        '<button class="btn" id="rpNext">下一波</button></div>' +
+      '<p class="hallnote" id="rpInfo"></p>' +
+      '<p class="hallnote">这是「战报快照」：每波结束时记一次塔布局与经济，不是逐帧重演（不复现子弹轨迹和怪物走位）。</p>' +
+      '<div class="go"><button class="big" id="rpBack">返回</button></div>';
+    const cvv = document.getElementById('rpCv');
+    const rng2 = document.getElementById('rpRange');
+    let cur = frames.length - 1;
+    const paint = () => {
+      const fr = frames[cur];
+      if (!fr) return;
+      drawReplayFrame(cvv, fr, meta);
+      const head = fr.tag === '开局' ? '开局（第 1 波前）' : fr.tag === '失守' ? ('第 ' + fr.w + ' 波失守') : fr.tag === '通关' ? ('第 ' + fr.w + ' 波通关') : ('第 ' + fr.w + ' 波结束');
+      document.getElementById('rpInfo').textContent = head + ' · 生命 ' + fr.l + ' · $' + fr.m + ' · 分 ' + fr.s + ' · ' + fr.t + 's'
+        + ' · 塔 ' + ((fr.tw && fr.tw.length) || 0) + ' 座';
+      rng2.value = cur;
+    };
+    rng2.oninput = () => { cur = +rng2.value | 0; paint(); };
+    document.getElementById('rpPrev').onclick = () => { if (cur > 0) { cur--; paint(); } };
+    document.getElementById('rpNext').onclick = () => { if (cur < frames.length - 1) { cur++; paint(); } };
+    document.getElementById('rpBack').onclick = () => showOverlay(G && G.over ? (G.lives > 0 ? 'win' : 'lose') : 'start');
+    paint();
+    overlayX(() => { overlay.style.display = 'none'; });
   } else if (kind === 'hall') {
-    const all = hallSorted(), top = all.slice(0, 10), online = !!apiBase();
+    const all = hallSorted(), online = !!apiBase();
+    const isWeek = HALL_RANGE === 'week', isDaily = HALL_RANGE === 'daily';
+    const top = (isWeek ? (HALL_WEEK || []) : isDaily ? (HALL_DAILY || []) : all).slice(0, 10);
     ovcard.innerHTML =
       '<h1 id="hallTitle">PK榜 <span>PK BOARD</span></h1>' +
+      '<div class="halltabs">' +
+        '<button class="switch' + (!isWeek && !isDaily ? ' on' : '') + '" data-hr="all">总榜</button>' +
+        '<button class="switch' + (isWeek ? ' on' : '') + '" data-hr="week">本周榜</button>' +
+        '<button class="switch' + (isDaily ? ' on' : '') + '" data-hr="daily">今日挑战</button>' +
+        '<em>' + (isWeek ? '本周一 00:00 起（北京时间）提交的记录'
+                : isDaily ? ((DAILY ? (DAILY.date + ' · ' + dailyText(DAILY)) : '今日挑战') + ' 的成绩')
+                : '全部记录，每位玩家只留最好一局') + '</em>' +
+      '</div>' +
       '<p>排位：<b>总分</b> → <b>最高波次</b>（越大越前）→ 是否通关 → <b>剩余生命</b> → <b>剩余金钱</b> → <b>用时</b>（短者优先）。每位玩家只留自己最好的一局。用时按 1× 折算，只是最后的参考项。</p>' +
-      (top.length ? hallRows(top, true) : '<p style="color:#8b95a3">榜上还没有人。打完一局，就能把名字刻上去。</p>') +
-      (top.length ? '<p class="hallnote">点一行，看那一局的终局战场。</p>' : '') +
+      (top.length ? hallRows(top, true) : ('<p style="color:#8b95a3">' + (isDaily ? '今天还没人打今日挑战，先下手。' : isWeek ? '本周还没有人上榜。打完一局就能进来。' : '榜上还没有人。打完一局，就能把名字刻上去。') + '</p>')) +
+      (top.length ? '<p class="hallnote">点一行，看那一局的终局战场，也能照着这张图再打一局。</p>' : '') +
       '<p class="hallnote">' + (online ? '在线榜 · 所有玩家共用服务器数据' : '本机榜 · 未配置排行榜服务器，只有这台机器的记录')
-      + ' · 档案库共 <b>' + all.length + '</b> 条</p>' +
+      + ' · 档案库共 <b>' + (isDaily ? (HALL_DAILY || []).length + ' 条（今日）' : isWeek ? (HALL_WEEK || []).length + ' 条（本周）' : all.length + ' 条') + '</b></p>' +
       '<div class="go"><button class="big" id="hallBack">返回</button>' +
       (online ? '<button class="btn" id="hallRefresh">刷新</button>' : '') +
       '</div>';
+    ovcard.querySelectorAll('[data-hr]').forEach(btn => {
+      btn.onclick = async () => {
+        const want = btn.dataset.hr;
+        if (want === 'week' || want === 'daily') {
+          if (!online) { toast('这个榜要连上服务器才能看'); return; }
+          if (want === 'daily') { if (!DAILY) await dailyLoad(); await hallPull('daily'); }
+          if (want === 'week' && !HALL_WEEK) { toast('正在取本周榜…', 900); await hallPull('week'); }
+        }
+        HALL_RANGE = want;
+        showOverlay('hall');
+      };
+    });
     ovcard.querySelectorAll('.hallrow').forEach(el => {
       const r = top[+el.dataset.i];
       if (!r) return;
@@ -5480,7 +5720,7 @@ function showOverlay(kind) {
     if (rf) rf.onclick = async () => {
       rf.textContent = '刷新中';
       hallFreshAt = Date.now();
-      const ok = await hallPull();
+      const ok = await hallPull(HALL_RANGE);
       if (curOv === 'hall') { showOverlay('hall'); if (!ok) toast('服务器没响应'); }
     };
     if (online && Date.now() - hallFreshAt > 8000) {
@@ -7303,6 +7543,8 @@ FIRST_RUN = firstTiming();
 if (FIRST_RUN && SEL.mode !== 'challenge') SEL.diff = 'easy';
 newGame(SEL.map, SEL.diff, SEL.mode);
 applyCfg();
+/* 每日挑战配置：开局浮层按钮要显示「今日挑战 · 难度 · 模式」，所以启动就拉一次 */
+dailyLoad().then(() => { if (curOv === 'start') showOverlay('start'); });
 showOverlay('start');
 
 /* =========================================================
@@ -7416,6 +7658,17 @@ window.addEventListener('keydown', ev => {
 });
 
 requestAnimationFrame(loop);
+
+/* 注册 Service Worker（PWA / 离线玩）。doubao.link 预览框、file:// 打开都会失败，静默跳过。
+   只有在 https 或 localhost 上注册才会成功，这是浏览器规则，不是游戏限制。 */
+(function swRegister() {
+  if (!('serviceWorker' in navigator)) return;
+  const okProto = location.protocol === 'https:' || /^(localhost|127\.0\.0\.1|\[::1\])$/.test(location.hostname);
+  if (!okProto) return;
+  window.addEventListener('load', () => {
+    navigator.serviceWorker.register('./sw.js', { scope: './' }).catch(() => {});
+  });
+})();
 
 /* 启动时探一下本机服务：连不上就提醒一次（游戏仍可离线玩） */
 window.addEventListener('load', function srvProbe() {

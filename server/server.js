@@ -28,7 +28,7 @@ const crypto = require('node:crypto');
 const tls = require('node:tls');
 
 /* 服务端版本：与 index.html 里的 GAME_VER 一起由 deploy/release.sh 自动改 */
-const SERVER_VER = '1.0.51';
+const SERVER_VER = '1.0.53';
 const PORT = +(process.env.PORT || 8787);
 const DB_PATH = process.env.DB_PATH || path.join(__dirname, 'data', 'hall.db');
 const ADMIN_ACC = process.env.ADMIN_ACC || 'admin';
@@ -218,7 +218,39 @@ function better(a, b) {                       // a 是否优于 b
   if (am !== bm) return am < bm;             // 用时只在前几项全同分时才比较
   return !a.saved && !!b.saved;              // 完全同分时，正式结局优先于中途存档
 }
+/* 本周起点：北京时间（UTC+8）本周一 00:00 的毫秒时间戳。
+   服务器时区可能是 UTC，所以显式按 +8 计算，避免“周一早上”差 8 小时。 */
+function weekStart() {
+  const now = Date.now();
+  const cn = new Date(now + 8 * 3600e3);            // 挪到北京时间看星期几
+  const dow = (cn.getUTCDay() + 6) % 7;             // 周一=0 … 周日=6
+  const midnightCN = Date.UTC(cn.getUTCFullYear(), cn.getUTCMonth(), cn.getUTCDate() - dow);
+  return midnightCN - 8 * 3600e3;                   // 换回真实 UTC 毫秒
+}
 const ORDER = 'ORDER BY saved ASC, score DESC, wave DESC, win DESC, lives DESC, money DESC, CASE WHEN ms > 0 THEN ms ELSE 999999999999 END ASC';
+
+/* 每日挑战配置：北京时间当天日期做哈希，从 难度×模式×变体 里挑一组。
+   地图固定 grasslands —— 每日榜要可比，就不能出现「有人地图没解锁打不了」。 */
+const DAILY_DIFFS = ['easy', 'normal', 'hard'];
+const DAILY_MODES = ['classic', 'hundred', 'endless'];
+const DAILY_MUTS  = ['none', 'cap', 'noheavy', 'timer', 'escort'];
+function cnDateStr(ts) {
+  const d = new Date((ts || Date.now()) + 8 * 3600e3);
+  return d.toISOString().slice(0, 10);
+}
+function dailyCfg() {
+  const date = cnDateStr();
+  let h = 2166136261;
+  for (const ch of date) { h ^= ch.charCodeAt(0); h = Math.imul(h, 16777619) >>> 0; }
+  const diff = DAILY_DIFFS[h % DAILY_DIFFS.length];
+  const mode = DAILY_MODES[(h >>> 5) % DAILY_MODES.length];
+  const mut  = DAILY_MUTS[(h >>> 11) % DAILY_MUTS.length];
+  return { date, map: 'grasslands', diff, mode, mut };
+}
+function hallDailyCount(date) {
+  try { return db.prepare('SELECT COUNT(*) AS c FROM hall WHERE daily = ? AND COALESCE(saved,0) = 0').get(date).c; }
+  catch (e) { return 0; }
+}
 
 const ROW_FIELDS = 'id,name,score,ms,lives,money,wave,map,diff,mode,mut,win,relay,kills,leaks,saved,date,length(coalesce(shot,\'\')) AS shotLen';
 
@@ -288,6 +320,9 @@ const CFG_LIM = {
   'bal.priceWave': [0, 2, 0], 'bal.priceMax': [1, 5, 0], 'bal.heavyKChal': [0.20, 5, 0],
   'bal.upkFree': [0, 999, 1], 'bal.upkEasy': [0, 200, 1], 'bal.upkNormal': [0, 200, 1], 'bal.upkHard': [0, 200, 1]
 };
+/* 每日挑战成绩标记（YYYY-MM-DD，北京时间）。老库自动加列 */
+try { db.exec('ALTER TABLE hall ADD COLUMN daily TEXT'); } catch (e) { /* 已存在 */ }
+
 const cfgLimOf = path => {
   if (CFG_LIM[path]) return CFG_LIM[path];
   const seg = path.split('.');
@@ -526,7 +561,52 @@ const server = http.createServer(async (req, res) => {
       res.setHeader('Cache-Control', 'no-store');
       return okJson(res, { ok: true, ver: cfgVer(), diff: c.diff, bal: c.bal });
     }
+    /* PWA 静态文件：放仓库根，生产由 nginx 的 location ^~ /tower/fieldrunners/ 转到 Node */
+    if (req.method === 'GET') {
+      const PWA_FILES = {
+        '/manifest.webmanifest': ['manifest.webmanifest', 'application/manifest+json; charset=utf-8'],
+        '/sw.js': ['sw.js', 'text/javascript; charset=utf-8'],
+        '/icon-192.png': ['icon-192.png', 'image/png'],
+        '/icon-512.png': ['icon-512.png', 'image/png']
+      };
+      const hitPwa = PWA_FILES[p];
+      if (hitPwa) {
+        const f = path.join(__dirname, '..', hitPwa[0]);
+        if (fs.existsSync(f)) {
+          const hdr = { 'Content-Type': hitPwa[1] };
+          /* SW 必须每次校验，否则玩家永远拿旧缓存 */
+          hdr['Cache-Control'] = (p === '/sw.js') ? 'no-cache' : 'public, max-age=3600';
+          if (p === '/sw.js') hdr['Service-Worker-Allowed'] = '/';
+          res.writeHead(200, hdr);
+          return res.end(fs.readFileSync(f));
+        }
+      }
+      /* 本地直接跑 Node（没有 nginx）时也要能取到图集 */
+      if (p.startsWith('/assets/')) {
+        const name = p.slice('/assets/'.length);
+        if (/^[A-Za-z0-9._-]+\.(png|jpg|jpeg|webp|mp3|ogg|wav)$/.test(name)) {
+          const f = path.join(__dirname, '..', 'assets', name);
+          if (fs.existsSync(f)) {
+            const ext = name.split('.').pop().toLowerCase();
+            const mime = ext === 'png' ? 'image/png' : ext === 'webp' ? 'image/webp'
+              : ext === 'mp3' ? 'audio/mpeg' : ext === 'ogg' ? 'audio/ogg'
+              : ext === 'wav' ? 'audio/wav' : 'image/jpeg';
+            res.writeHead(200, { 'Content-Type': mime, 'Cache-Control': 'public, max-age=86400' });
+            return res.end(fs.readFileSync(f));
+          }
+        }
+      }
+    }
+
     if (p === '/api/ping') return okJson(res, { ok: true, time: now(), ver: SERVER_VER, hall: db.prepare('SELECT COUNT(*) AS c FROM hall').get().c });
+
+    /* 每日挑战：按北京日期决定当天的 难度/模式/变体。地图固定草地，保证新老玩家都能参与、成绩可比。
+       同一天所有人拿到同一份配置；跨天自动换。不需要 seed，出怪波次表本来就是固定的。 */
+    if (p === '/api/daily' && req.method === 'GET') {
+      const d = dailyCfg();
+      res.setHeader('Cache-Control', 'no-store');
+      return okJson(res, { ok: true, date: d.date, map: d.map, diff: d.diff, mode: d.mode, mut: d.mut, count: hallDailyCount(d.date) });
+    }
 
     /* 版本自检：前端版本（读 index.html 里的 GAME_VER）+ 服务端版本 + 文件时间，用于确认线上跑的是哪一版 */
     if (p === '/api/version' && req.method === 'GET') {
@@ -537,9 +617,17 @@ const server = http.createServer(async (req, res) => {
 
     /* 榜单：前 10 */
     if (p === '/api/hall' && req.method === 'GET') {
-      const rows = db.prepare('SELECT ' + ROW_FIELDS + ' FROM hall WHERE COALESCE(saved,0) = 0 ' + ORDER + ' LIMIT 10').all();
-      const count = db.prepare('SELECT COUNT(*) AS c FROM hall WHERE COALESCE(saved,0) = 0').get().c;
-      return okJson(res, { ok: true, count, max: HALL_MAX, rows });
+      const q = new URL(req.url, 'http://x').searchParams;
+      const rq = q.get('range');
+      const range = (rq === 'week') ? 'week' : (rq === 'daily' ? 'daily' : 'all');
+      const since = range === 'week' ? weekStart() : 0;
+      let where = 'COALESCE(saved,0) = 0';
+      if (since) where += ' AND date >= ' + since;
+      let dailyDate = null;
+      if (range === 'daily') { dailyDate = q.get('date') || cnDateStr(); where += " AND daily = '" + dailyDate.replace(/[^0-9-]/g, '') + "'"; }
+      const rows = db.prepare('SELECT ' + ROW_FIELDS + ' FROM hall WHERE ' + where + ' ' + ORDER + ' LIMIT 10').all();
+      const count = db.prepare('SELECT COUNT(*) AS c FROM hall WHERE ' + where).get().c;
+      return okJson(res, { ok: true, range, since, date: dailyDate, count, max: HALL_MAX, rows });
     }
 
     /* 提交成绩 */
@@ -576,7 +664,9 @@ const server = http.createServer(async (req, res) => {
         leaks: int(r.leaks, 0, 1e6),
         shot: clean(r.shot, 120000),
         saved: r.saved ? 1 : 0,
-        date: int(r.date || now(), 0, 1e15)
+        /* 时间是客户端给的，只接受「不晚于服务器时间 +1 天」，防止把 date 改到未来霸榜周榜 */
+        date: Math.min(int(r.date || now(), 0, 1e15), now() + 86400e3),
+        daily: /^\d{4}-\d{2}-\d{2}$/.test(String(r.daily || '')) ? String(r.daily) : null
       };
       /* 反作弊闸门二：按「波次」推物理上限。客户端上报终究可伪造，这里只拦一眼假的数：
          每波最多 220 个敌人、每杀最多折 8e6 分、每波至少 0.4 秒（4× 倍速的下限）、生命不超 30 */
@@ -594,16 +684,16 @@ const server = http.createServer(async (req, res) => {
       const old = db.prepare('SELECT * FROM hall WHERE name = ?').get(name);
       let stored = false;
       if (!old) {
-        db.prepare(`INSERT INTO hall(name,score,ms,lives,money,wave,map,diff,mode,mut,win,relay,kills,leaks,shot,saved,date,updated)
-          VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(
+        db.prepare(`INSERT INTO hall(name,score,ms,lives,money,wave,map,diff,mode,mut,win,relay,kills,leaks,shot,saved,date,updated,daily)
+          VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(
           rec.name, rec.score, rec.ms, rec.lives, rec.money, rec.wave, rec.map, rec.diff,
-          rec.mode, rec.mut, rec.win, rec.relay, rec.kills, rec.leaks, rec.shot, rec.saved, rec.date, now());
+          rec.mode, rec.mut, rec.win, rec.relay, rec.kills, rec.leaks, rec.shot, rec.saved, rec.date, now(), rec.daily);
         stored = true;
       } else if (better(rec, old)) {
         db.prepare(`UPDATE hall SET score=?,ms=?,lives=?,money=?,wave=?,map=?,diff=?,mode=?,mut=?,
-          win=?,relay=?,kills=?,leaks=?,shot=?,saved=?,date=?,updated=? WHERE id=?`).run(
+          win=?,relay=?,kills=?,leaks=?,shot=?,saved=?,date=?,updated=?,daily=? WHERE id=?`).run(
           rec.score, rec.ms, rec.lives, rec.money, rec.wave, rec.map, rec.diff, rec.mode, rec.mut,
-          rec.win, rec.relay, rec.kills, rec.leaks, rec.shot, rec.saved, rec.date, now(), old.id);
+          rec.win, rec.relay, rec.kills, rec.leaks, rec.shot, rec.saved, rec.date, now(), rec.daily, old.id);
         stored = true;
       }
       // 改名：同一台设备换名后，把旧名那条（成绩不高于本次）删掉，避免一个人占两行

@@ -36,6 +36,18 @@ print('  GAME_VER / SERVER_VER ->', v)
 PY
 
 echo "[2/4] 生成 index.html + 语法检查"
+# Service Worker 的缓存名也跟版本走，否则玩家会一直吃旧缓存
+python3 - "$V" <<'PY2'
+import re, sys, os
+v = sys.argv[1]
+f = 'sw.js'
+if os.path.exists(f):
+    s = open(f, encoding='utf-8').read()
+    s2, n = re.subn(r"const CACHE = 'fr-[0-9][^']*';", "const CACHE = 'fr-%s';" % v, s, count=1)
+    if n == 1:
+        open(f, 'w', encoding='utf-8').write(s2)
+        print('  SW CACHE -> fr-' + v)
+PY2
 python3 deploy/build.py "$MAIN"
 node --check server/server.js
 
