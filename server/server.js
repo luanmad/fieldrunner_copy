@@ -29,7 +29,7 @@ const crypto = require('node:crypto');
 const tls = require('node:tls');
 
 /* 服务端版本：与 index.html 里的 GAME_VER 一起由 deploy/release.sh 自动改 */
-const SERVER_VER = '1.0.74';
+const SERVER_VER = '1.0.75';
 const PORT = +(process.env.PORT || 8787);
 const DB_PATH = process.env.DB_PATH || path.join(__dirname, 'data', 'hall.db');
 const ADMIN_ACC = process.env.ADMIN_ACC || 'admin';

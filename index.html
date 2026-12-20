@@ -731,7 +731,7 @@
    纯原生 Canvas 2D + 无第三方依赖，单文件可运行
    ========================================================= */
 /* 版本号：发版脚本 deploy/release.sh 只改这一行，页面、/api/version、后台都读它 */
-const GAME_VER = '1.0.74';
+const GAME_VER = '1.0.75';
 const TILE = 48, COLS = 20, ROWS = 12;
 const W = COLS * TILE, H = ROWS * TILE;
 const GATE = { c: COLS - 1, r: 6 };
@@ -797,6 +797,55 @@ const UNLOCK_KEY = 'fr.mapunlock.v2';
 function getStars() { try { return JSON.parse(lsGet('fr.stars.v1') || '{}') || {}; } catch (e) { return {}; } }
 function totalStars() { const st = getStars(); return MAP_KEYS.reduce((a, k) => a + (st[k] || 0), 0); }
 function mapStars(k) { return getStars()[k] || 0; }
+/* v1.0.75：把本机「游客」那份进度并进当前账号（只读游客，不碰别人账号的分区） */
+const PROG_STARS = 'fr.stars.v1', PROG_ACH = 'fr.ach.v1', PROG_SAVE = 'fr.save.v1';
+const PROG_MERGED = 'fr.progmerge.v1';
+function progRaw(pid, k) { try { return localStorage.getItem(k + '.' + pid); } catch (e) { return null; } }
+function progJson(pid, k) { try { return JSON.parse(progRaw(pid, k) || 'null'); } catch (e) { return null; } }
+function progNum(pid, k) { return Math.max(0, +(progRaw(pid, k) || 0)) || 0; }
+function progStats(pid) {
+  const st = progJson(pid, PROG_STARS) || {};
+  const ach = progJson(pid, PROG_ACH) || {};
+  const ul = progJson(pid, UNLOCK_KEY) || null;
+  const stars = MAP_KEYS.reduce((a, k) => a + (+st[k] || 0), 0);
+  let unlocked = 0;
+  if (ul) Object.keys(DIFFS).forEach(d => { if (Array.isArray(ul[d])) unlocked += ul[d].filter(k => MAPS[k]).length; });
+  return {
+    stars, ach: Object.keys(ach).length,
+    best: progNum(pid, 'fr_best'), ebest: progNum(pid, 'fr_endless_best'),
+    unlocked, save: !!progRaw(pid, PROG_SAVE)
+  };
+}
+function progHas(x) { return !!(x && (x.stars || x.ach || x.best || x.ebest || x.unlocked > 3 || x.save)); }
+function progMergeFrom(pid) {
+  const got = { stars: 0, ach: 0, best: 0, ebest: 0, maps: 0, save: 0 };
+  const gs = progJson(pid, PROG_STARS) || {};
+  const ms = getStars();
+  Object.keys(gs).forEach(k => {
+    const v = +gs[k] || 0;
+    if (v > (+ms[k] || 0)) { ms[k] = v; got.stars++; }
+  });
+  if (got.stars) lsSet(PROG_STARS, JSON.stringify(ms));
+  const ga = progJson(pid, PROG_ACH) || {};
+  Object.keys(ga).forEach(k => { if (!ACH[k]) { ACH[k] = ga[k]; got.ach++; } });
+  if (got.ach) saveAch();
+  const gb = progNum(pid, 'fr_best');
+  if (gb > (+lsGet('fr_best') || 0)) { lsSet('fr_best', String(gb)); got.best = gb; }
+  const ge = progNum(pid, 'fr_endless_best');
+  if (ge > (+lsGet('fr_endless_best') || 0)) { lsSet('fr_endless_best', String(ge)); got.ebest = ge; }
+  const gu = progJson(pid, UNLOCK_KEY);
+  if (gu) {
+    const cur = unlockAll();
+    Object.keys(DIFFS).forEach(d => {
+      const a = Array.isArray(gu[d]) ? gu[d] : [];
+      a.forEach(k => { if (MAPS[k] && cur[d].indexOf(k) < 0) { cur[d].push(k); got.maps++; } });
+    });
+    if (got.maps) lsSet(UNLOCK_KEY, JSON.stringify(cur));
+  }
+  if (!lsGet(PROG_SAVE) && progRaw(pid, PROG_SAVE)) { lsSet(PROG_SAVE, progRaw(pid, PROG_SAVE)); got.save = 1; }
+  try { lsSet(PROG_MERGED, String(Date.now())); } catch (e) {}
+  return got;
+}
 /* 老玩家迁移：原来按累计星数解锁的图，三种难度一律保留已解锁状态 */
 function migrateUnlock() {
   const st = totalStars();
@@ -6780,6 +6829,18 @@ function showOverlay(kind) {
         '<input id="acSign" maxlength="30" placeholder="一句签名" value="' + hallEsc(p.sign || '') + '" autocomplete="off">' +
         '<div class="row"><button class="btn" id="acSave">保存资料</button><button class="btn" id="acOut">退出登录</button></div>' +
         '</div></div>' +
+        (function () {
+          const gs = progStats('guest');
+          if (!progHas(gs)) return '';
+          const merged = !!lsGet(PROG_MERGED);
+          return '<div class="hallsave" style="margin-top:10px"><b style="color:#ffd166;font-size:13px">本机进度汇总</b>' +
+            '<p class="hallnote">这台设备没登录时攒的进度还在「游客」那份里：<b>' + gs.stars + ' 星</b> · <b>' + gs.ach + ' 个成就</b>'
+            + (gs.best ? ' · 最高分 ' + gs.best : '') + (gs.ebest ? ' · 无尽最高 ' + gs.ebest + ' 波' : '')
+            + (gs.unlocked > 3 ? ' · 已解锁 ' + gs.unlocked + ' 个「地图×难度」' : '')
+            + (gs.save ? ' · 有 1 份进行中的自动存档' : '') + '。合并只加不减，账号里更好的成绩不会被压低。</p>' +
+            '<div class="row"><button class="btn" id="acProgMerge">合并到当前账号</button></div>' +
+            (merged ? '<p class="hallnote">已经合并过；游客那份保留着，退出登录后还能接着用。</p>' : '') + '</div>';
+        })() +
         '<div class="go"><button class="big" id="acBack">返回</button><button class="btn" id="acSlots">我的存档</button>' +
         (anonPool().length ? '<button class="btn" id="acImport">导入本机成绩</button>' : '') + '</div>' +
         (anonPool().length ? '<p class="hallnote">这台设备存着 ' + anonPool().length + ' 条匿名成绩，可以挑最好的一局记到「' + hallEsc(ACCT.name) + '」名下；云端已有更好的成绩不会被覆盖。</p>' : '');
@@ -6827,6 +6888,17 @@ function showOverlay(kind) {
     onEnter(['rgEmail', 'rgName', 'rgPwd', 'rgPwd2', 'rgCap', 'rgCode'], 'rgGo');
     onEnter(['fpEmail', 'fpCap', 'fpCode', 'fpPwd'], 'fpGo');
       document.getElementById('acSlots').onclick = () => showOverlay('slots');
+      const pmBtn = document.getElementById('acProgMerge');
+      if (pmBtn) pmBtn.onclick = () => confirmBox('合并本机进度',
+        '把游客那份的星级、成就、最高分、地图解锁、进行中的自动存档并到「' + hallEsc(ACCT.name) + '」名下。只加不减，游客那份会保留。',
+        '合并', () => {
+          const got = progMergeFrom('guest');
+          reloadProgress();
+          acSay('已合并：' + got.stars + ' 个星级 · ' + got.ach + ' 个成就'
+            + (got.best ? ' · 最高分 ' + got.best : '') + (got.maps ? ' · ' + got.maps + ' 个解锁' : '')
+            + (got.save ? ' · 自动存档 1 份' : ''));
+          showOverlay('acct');
+        });
       const impBtn = document.getElementById('acImport');
       if (impBtn) impBtn.onclick = () => {
         const best = anonPool()[0];
@@ -6953,7 +7025,10 @@ function showOverlay(kind) {
         account, pwd, captchaId: capL.dataset.id, captchaCode: cap.value }) });
       if (j && j.ok) {
         acctSet(j);
-        toast('欢迎回来，' + acctNick());
+        const gs = progStats('guest');
+        toast(progHas(gs) && !lsGet(PROG_MERGED)
+          ? ('欢迎回来，' + acctNick() + ' · 这台设备有未登录时攒的进度，可在「账号」页合并')
+          : ('欢迎回来，' + acctNick()), 2600);
         acctExit();
       } else { acSay((j && j.error) || '登录失败'); loadCap(capL); cap.value = ''; }
     });
