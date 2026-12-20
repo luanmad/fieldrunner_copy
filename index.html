@@ -731,7 +731,7 @@
    纯原生 Canvas 2D + 无第三方依赖，单文件可运行
    ========================================================= */
 /* 版本号：发版脚本 deploy/release.sh 只改这一行，页面、/api/version、后台都读它 */
-const GAME_VER = '1.0.73';
+const GAME_VER = '1.0.74';
 const TILE = 48, COLS = 20, ROWS = 12;
 const W = COLS * TILE, H = ROWS * TILE;
 const GATE = { c: COLS - 1, r: 6 };
@@ -1388,6 +1388,31 @@ function slotAll() {
   try { const a = JSON.parse(lsGet(SLOT_BASE) || '[]'); return Array.isArray(a) ? a : []; } catch (e) { return []; }
 }
 function slotWrite(a) { lsSet(SLOT_BASE, JSON.stringify(a.slice(0, SLOT_MAX))); }
+/* 本机所有分区：登录前后 lskey 带不同 pid（guest / u.xxx），登录后就只读到自己那份。
+   slotForeign() 把「不是当前身份、且没绑账号」的那几份捞出来，用于导入云端。 */
+function slotParts() {
+  const out = [];
+  try {
+    for (let i = 0; i < localStorage.length; i++) {
+      const k = localStorage.key(i) || '';
+      if (k.indexOf(SLOT_BASE + '.') !== 0) continue;
+      const pid = k.slice(SLOT_BASE.length + 1);
+      if (!pid) continue;
+      let arr = null;
+      try { arr = JSON.parse(localStorage.getItem(k) || '[]'); } catch (e) { arr = null; }
+      if (Array.isArray(arr)) out.push({ pid, arr });
+    }
+  } catch (e) {}
+  return out;
+}
+function slotForeign() {
+  const me = curPid(), out = [];
+  slotParts().forEach(pt => {
+    if (pt.pid === me) return;
+    pt.arr.forEach((rec, idx) => { if (rec && rec.name && !rec.owner) out.push({ pid: pt.pid, idx, rec }); });
+  });
+  return out.sort((a, b) => (b.rec.ts || 0) - (a.rec.ts || 0));
+}
 async function slotSave(rawName, pub, hallName, localOnly, allowOver) {
   const name = (rawName || '').trim().slice(0, 255);
   if (!name) { toast('没输入存档名，不保存'); return null; }
@@ -6429,6 +6454,20 @@ function showOverlay(kind) {
       '<p class="hallnote">' + cur + '</p></div>' +
       '<p class="hallnote" style="margin-top:8px">按<b>保存时间倒序</b>排列。右侧开关＝是否公开到接力档。</p>' +
       '<div class="halltable" id="slotList"><p style="color:#8b95a3">正在读取存档…</p></div>' +
+      (acct && slotForeign().length ? (
+        '<p class="hallnote" style="margin-top:12px"><b style="color:#ffd166">登录前在这台设备存的</b>：当时没账号，存在本机的另一份里，登录后不显示。点「导入云端」就会搬到当前账号并同步上去。</p>' +
+        '<div class="halltable" id="slotForeign">' + slotForeign().map(f => {
+          const d = f.rec.data || {};
+          return '<div class="slotrow" data-fpid="' + hallEsc(f.pid) + '" data-fidx="' + f.idx + '"><div class="sinfo"><b>' + hallEsc(f.rec.name) + '</b>' +
+            saveTagHTML(d) +
+            '<span>第 ' + (d.wave || 0) + ' 波 · ' + (d.score | 0) + ' 分'
+            + (d.playT ? ' · 已打 ' + hallTime(d.playT * 1000) : '')
+            + ' · <em style="font-style:normal;color:#8b95a3">登录前存的 · 未绑定账号</em></span></div>' +
+            '<button class="btn sm" data-fimp="1">导入云端</button>' +
+            '<button class="btn sm" data-fload="1">载入</button>' +
+            '<button class="btn sm" data-fdel="1">删</button></div>';
+        }).join('') + '</div>'
+      ) : '') +
       (online ? '<p class="hallnote" style="margin-top:12px"><b style="color:#ffd166">接力档 · 别人公开的存档</b>：可以直接载入接着打，不能删。</p>' +
         '<div class="halltable" id="slotRelay"><p style="color:#8b95a3">正在读取接力档…</p></div>' : '') +
       '<div class="go"><button class="big" id="slotBack">返回</button>' +
@@ -6545,6 +6584,61 @@ function showOverlay(kind) {
       });
     };
 
+    // 登录前留在这台设备的存档：导入云端 / 直接载入 / 删掉原档
+    const fBox = document.getElementById('slotForeign');
+    if (fBox) fBox.querySelectorAll('.slotrow').forEach(row => {
+      const pid = row.dataset.fpid, idx = +row.dataset.fidx;
+      const pick = () => {
+        const pt = slotParts().find(x => x.pid === pid);
+        return pt ? pt.arr[idx] : null;
+      };
+      const bImp = row.querySelector('[data-fimp]');
+      if (bImp) bImp.onclick = async () => {
+        const rec = pick(); if (!rec) { toast('这条已经不在了'); showOverlay('slots'); return; }
+        bImp.disabled = true; bImp.textContent = '导入中';
+        const d = rec.data || {};
+        const copy = Object.assign({}, rec, { owner: ACCT.name, ts: rec.ts || Date.now(), importedFrom: pid });
+        const mine = slotAll(), dup = mine.findIndex(x => x.name === copy.name);
+        if (dup >= 0) mine[dup] = copy; else mine.unshift(copy);
+        slotWrite(mine);
+        let ok = false, err = '';
+        try {
+          const r = await cloudSavePut(copy.name, d, {
+            map: d.map, diff: d.diff, mode: d.mode, mut: d.mut || 'none', wave: d.wave || 0, score: d.score || 0,
+            lives: d.lives, money: Math.round(d.money || 0), ms: Math.round((d.playT || 0) * 1000),
+            towers: (d.towers || []).length, ts: copy.ts
+          }, rec.shot || '', false);
+          ok = !!(r && r.ok); err = (r && r.error) || '';
+        } catch (e) { err = '服务器没响应'; }
+        const a2 = slotAll(), k2 = a2.findIndex(x => x.name === copy.name);
+        if (k2 >= 0) { a2[k2].synced = ok; slotWrite(a2); }
+        if (ok) {                       // 云端真存上了才把旧分区那份挪走，避免同一份存两遍
+          const pt = slotParts().find(x => x.pid === pid);
+          if (pt) { pt.arr.splice(idx, 1); try { localStorage.setItem(SLOT_BASE + '.' + pid, JSON.stringify(pt.arr)); } catch (e) {} }
+          toast('已导入「' + copy.name + '」并同步云端');
+        }
+        else toast('已复制到当前账号，云端没同步上' + (err ? '：' + err : ''));
+        showOverlay('slots');
+      };
+      const bLoad = row.querySelector('[data-fload]');
+      if (bLoad) bLoad.onclick = () => {
+        const rec = pick();
+        if (!rec) { toast('这条已经不在了'); showOverlay('slots'); return; }
+        overlay.style.display = 'none';
+        if (!loadData(rec.data)) { toast('存档已损坏'); return; }
+        blessLives(false); updateHudPrep(); ac(); musicStart();
+        toast('已载入「' + rec.name + '」· 从第 ' + (G.resumeAt || 1) + ' 波开打');
+      };
+      const bDel = row.querySelector('[data-fdel]');
+      if (bDel) bDel.onclick = () => confirmBox('删除这份旧存档', '只删这台设备上「登录前存的」那份，当前账号的存档和云端不受影响。', '删除', () => {
+        const pt = slotParts().find(x => x.pid === pid);
+        if (pt) {
+          pt.arr.splice(idx, 1);
+          try { localStorage.setItem(SLOT_BASE + '.' + pid, JSON.stringify(pt.arr)); } catch (e) {}
+        }
+        toast('已删除'); showOverlay('slots');
+      });
+    });
     document.getElementById('slotBack').onclick = () => { overlay.style.display = 'none'; syncPauseTag(); };
     const lgBtn = document.getElementById('slotLogin');
     if (lgBtn) lgBtn.onclick = () => { ACCT_BACK = 'slots'; showOverlay('acct'); };
